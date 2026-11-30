@@ -24,16 +24,10 @@ const logger = winston.createLogger({
       maxsize: 5242880,
       maxFiles: 5,
     }),
+    // Дублируем в stdout и в production: иначе `docker logs` пуст, и чтобы
+    // увидеть хоть что-то, приходится заходить внутрь контейнера.
+    new winston.transports.Console(),
   ],
 });
-
-if (!config.isProduction) {
-  logger.add(new winston.transports.Console({
-    format: winston.format.combine(
-      winston.format.colorize(),
-      winston.format.simple()
-    ),
-  }));
-}
 
 module.exports = logger;

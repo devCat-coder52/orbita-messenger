@@ -2,6 +2,7 @@
 .env
 .env.prod
 *.log
+logs/
 .DS_Store
 Thumbs.db
 

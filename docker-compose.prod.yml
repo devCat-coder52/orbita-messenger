@@ -77,6 +77,9 @@ services:
       NODE_OPTIONS: '--max-old-space-size=256'
     volumes:
       - ./messanger_backend/uploads:/app/uploads
+      # Логи переживают пересборку контейнера: иначе каждый `up --build`
+      # начинает историю заново. Папка logs создаётся на хосте.
+      - ./logs:/logs
       # Push-уведомления: положите serviceAccountKey.json в messanger_backend/
       # и раскомментируйте строку ниже.
       # - ./messanger_backend/serviceAccountKey.json:/app/serviceAccountKey.json:ro
