@@ -1,6 +1,10 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
@@ -88,11 +92,34 @@ Future<void> _deferredInit() => _initFuture ??= _runDeferredInit();
 Future<void> _runDeferredInit() async {
   try {
     await Firebase.initializeApp();
+    _initCrashReporting();
     await KeyStorageService.initializeKeys();
     await NotificationService.init();
   } catch (e, s) {
     log.e('Отложенная инициализация завершилась ошибкой: $e', stackTrace: s);
   }
+}
+
+/// Падения из релизных сборок отправляются в Firebase Crashlytics.
+///
+/// В debug-сборке сбор отключён: ошибки и так видно в консоли, а отчёты
+/// с отладочными сборками только засоряют статистику.
+void _initCrashReporting() {
+  final crashlytics = FirebaseCrashlytics.instance;
+  crashlytics.setCrashlyticsCollectionEnabled(!kDebugMode).ignore();
+
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    log.e('Flutter error: ${details.exceptionAsString()}\n${details.stack}');
+    crashlytics.recordFlutterFatalError(details);
+  };
+
+  // Ошибки вне дерева виджетов (асинхронные, платформенные) — тоже в отчёт.
+  ui.PlatformDispatcher.instance.onError = (error, stack) {
+    log.e('Необработанная ошибка: $error', stackTrace: stack);
+    crashlytics.recordError(error, stack, fatal: true);
+    return true;
+  };
 }
 
 void main() => _bootstrap();
