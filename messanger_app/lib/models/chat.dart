@@ -11,6 +11,13 @@ class Chat {
   final String userName;
   final String? avatarUrl;
   bool? isOnline;
+
+  /// Время последнего визита собеседника (null — не показывать или неизвестно).
+  DateTime? lastSeen;
+
+  /// Собеседник скрыл время последнего визита.
+  bool lastSeenHidden;
+
   bool isPinned;
   bool isMuted;
   int? messageSender;
@@ -28,6 +35,8 @@ class Chat {
     required this.userName,
     this.avatarUrl,
     this.isOnline,
+    this.lastSeen,
+    this.lastSeenHidden = false,
     this.isPinned = false,
     this.isMuted = false,
     this.messageSender,
@@ -47,6 +56,10 @@ class Chat {
       userName: (json['user_name'] ?? 'Чат').toString(),
       avatarUrl: json['avatar_url'] as String?,
       isOnline: json['is_online'] == true,
+      lastSeen: json['last_seen'] is String
+          ? DateTime.tryParse(json['last_seen'] as String)?.toLocal()
+          : null,
+      lastSeenHidden: json['last_seen_hidden'] == true,
       isPinned: json['is_pinned'] == true,
       isMuted: json['is_muted'] == true,
       messageSender: asInt(json['message_sender']),
@@ -68,6 +81,8 @@ class Chat {
     'user_name': userName,
     'avatar_url': avatarUrl,
     'is_online': isOnline,
+    'last_seen': lastSeen?.toUtc().toIso8601String(),
+    'last_seen_hidden': lastSeenHidden,
     'is_pinned': isPinned,
     'is_muted': isMuted,
     'message_sender': messageSender,

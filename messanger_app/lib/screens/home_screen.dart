@@ -50,6 +50,13 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   bool _routeSubscribed = false;
   Timer? _chatsReloadTimer;
 
+  /// Когда список чатов последний раз приехал с сервера.
+  ///
+  /// Присутствие собеседника (онлайн / последний визит) быстро устаревает,
+  /// поэтому вместе с чатом в экран передаётся этот момент времени: по нему
+  /// он решает, можно ли доверять снимку.
+  DateTime? _chatsFetchedAt;
+
   /// Отложенный показ баннера «нет соединения»: короткие обрывы сети —
   /// обычное дело, и мигающий баннер раздражает сильнее, чем помогает.
   Timer? _disconnectTimer;
@@ -266,6 +273,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       setState(() {
         chats = fresh;
         _isLoading = false;
+        _chatsFetchedAt = DateTime.now();
       });
     } catch (e) {
       if (mounted && version == _chatsVersion) {
@@ -616,6 +624,9 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                                         MaterialPageRoute(
                                           builder: (context) => ChatScreen(
                                             chatId: chat.chatId!,
+                                            userId: chat.userId,
+                                            seed: chat,
+                                            seedFetchedAt: _chatsFetchedAt,
                                             forwardMessages:
                                                 widget.forwardMessages,
                                           ),

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/chat_repository.dart';
+import '../../models/chat.dart';
 import '../../models/member.dart';
 import '../../models/message.dart';
 import '../../services/auth_service.dart';
@@ -23,12 +24,16 @@ class ChatController extends ChangeNotifier {
   ChatController({
     int? chatId,
     int? userId,
+    Chat? seed,
+    DateTime? seedFetchedAt,
     this.forwardMessages,
     this.onError,
     this.onScrollToBottom,
     this.onInputCleared,
   }) : _chatId = chatId,
-       _userId = userId;
+       _userId = userId,
+       _seed = seed,
+       _seedFetchedAt = seedFetchedAt;
 
   final void Function(String message, {Object? details})? onError;
 
@@ -45,9 +50,23 @@ class ChatController extends ChangeNotifier {
   static const _historyPrefetchThreshold = 200.0;
   static const _bottomThreshold = 80.0;
 
+  /// Сколько времени снимок из списка считается достоверным.
+  static const Duration _presenceSeedMaxAge = Duration(minutes: 2);
+
+  /// Для статуса «в сети» срок короче: человек мог закрыть приложение сразу
+  /// после опроса, и показывать «в сети» через две минуты уже неправда.
+  static const Duration _onlineSeedMaxAge = Duration(minutes: 1);
+
+  /// Сколько ждём свежие данные, прежде чем показать заглушку.
+  static const Duration _presenceTimeout = Duration(seconds: 3);
+
   int? _chatId;
   int? _userId;
   int? _myId;
+
+  /// Снимок собеседника из списка чатов и момент, когда список приехал.
+  final Chat? _seed;
+  final DateTime? _seedFetchedAt;
 
   final List<Message> _messages = [];
   Member? _currentUser;
@@ -65,6 +84,10 @@ class ChatController extends ChangeNotifier {
   Timer? _statusTimer;
   Timer? _typingTimer;
   Timer? _typingDebounce;
+
+  /// Присутствие собеседника ещё неизвестно: показываем «загрузка...».
+  bool _presenceLoading = false;
+  Timer? _presenceTimeoutTimer;
   DateTime? _lastSeenTime;
   bool _disposed = false;
   bool _refreshing = false;
@@ -113,9 +136,17 @@ class ChatController extends ChangeNotifier {
     _myId = await AuthService.getUserId();
     if (_disposed) return;
 
-    // Собеседника показываем из кэша, не дожидаясь сети.
-    await _loadPartnerFromCache();
+    // Сначала снимок из списка чатов: имя, аватар и присутствие на момент
+    // опроса. Если снимка нет, присутствие сразу уходит в «загрузка...».
+    _applySeed();
     if (_disposed) return;
+
+    // Имя и аватар можно взять из кэша, если снимка не было. Присутствие
+    // из кэша не берём: оно почти всегда устарело.
+    if (_partnerUser == null) {
+      await _loadPartnerFromCache();
+      if (_disposed) return;
+    }
 
     // Сеть — параллельно: история, мой профиль, профиль собеседника.
     await Future.wait([
@@ -177,6 +208,7 @@ class ChatController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _statusTimer?.cancel();
+    _presenceTimeoutTimer?.cancel();
     _typingTimer?.cancel();
     _typingDebounce?.cancel();
     final chatId = _chatId;
@@ -282,11 +314,84 @@ class ChatController extends ChangeNotifier {
           }
         }
       } catch (_) {}
-      if (!_disposed && cached != null) _applyPartnerData(cached);
+      if (!_disposed && cached != null) _applyPartnerIdentity(cached);
     }
   }
 
-  void _applyPartnerData(Map<String, dynamic> userData) {
+  /// Применяет снимок из списка чатов: личность сразу, присутствие — только
+  /// если снимок достаточно свежий.
+  void _applySeed() {
+    final seed = _seed;
+
+    if (seed != null) {
+      _applyPartnerIdentity({
+        'id': seed.userId,
+        'name': seed.userName,
+        'avatar_url': seed.avatarUrl,
+      });
+      if (_disposed) return;
+
+      // Сервисный аккаунт: строку последнего захода не показываем.
+      if (seed.userId < 0) {
+        _chatStatus = '';
+        _notify();
+        return;
+      }
+
+      final fetchedAt = _seedFetchedAt;
+      final age = fetchedAt == null ? null : DateTime.now().difference(fetchedAt);
+
+      if (seed.lastSeenHidden) {
+        _chatStatus = 'был(а) недавно';
+        _notify();
+        return;
+      }
+
+      if (seed.isOnline == true) {
+        if (age != null && age <= _onlineSeedMaxAge) {
+          _chatStatus = 'в сети';
+          _notify();
+          return;
+        }
+        // «Был в сети» мог уйти в офлайн — честнее подождать свежих данных.
+        _startPresenceLoading();
+        return;
+      }
+
+      if (seed.lastSeen != null && age != null && age <= _presenceSeedMaxAge) {
+        _lastSeenTime = seed.lastSeen;
+        _updateStatusText();
+        _restartStatusTimer();
+        _notify();
+        return;
+      }
+    }
+
+    _startPresenceLoading();
+  }
+
+  /// Показывает «загрузка...», пока присутствие не придёт из сети или сокета.
+  ///
+  /// Если ответа нет дольше [_presenceTimeout], вместо бесконечной загрузки
+  /// показываем честную заглушку — иначе шапка врёт о том, что что-то грузится.
+  void _startPresenceLoading() {
+    _presenceLoading = true;
+    _lastSeenTime = null;
+    _statusTimer?.cancel();
+    _chatStatus = 'загрузка...';
+    _notify();
+
+    _presenceTimeoutTimer?.cancel();
+    _presenceTimeoutTimer = Timer(_presenceTimeout, () {
+      if (_disposed || !_presenceLoading) return;
+      _presenceLoading = false;
+      _chatStatus = SocketService.isConnected ? '—' : 'нет соединения';
+      _notify();
+    });
+  }
+
+  /// Имя, аватар и id собеседника — без присутствия.
+  void _applyPartnerIdentity(Map<String, dynamic> userData) {
     if (_disposed) return;
 
     final partnerId = asInt(userData['id']);
@@ -299,24 +404,50 @@ class ChatController extends ChangeNotifier {
       gender: userData['gender'] as String?,
     );
 
+    _notify();
+  }
+
+  void _applyPartnerData(Map<String, dynamic> userData) {
+    if (_disposed) return;
+
+    _applyPartnerIdentity(userData);
+    if (_disposed) return;
+
+    final partnerId = _userId;
     if (partnerId != null && partnerId < 0) {
       // Сервисный аккаунт: строку последнего захода не показываем.
+      _presenceLoading = false;
+      _presenceTimeoutTimer?.cancel();
       _chatStatus = '';
       _notify();
       return;
     }
 
+    // Свежие данные пришли — «загрузка...» больше не нужна.
+    _presenceLoading = false;
+    _presenceTimeoutTimer?.cancel();
+
     if (userData['is_online'] == true) {
+      _statusTimer?.cancel();
+      _lastSeenTime = null;
       _chatStatus = 'в сети';
     } else if (userData['last_seen_hidden'] == true) {
       // Собеседник скрыл время последнего визита.
+      _statusTimer?.cancel();
+      _lastSeenTime = null;
       _chatStatus = 'был(а) недавно';
     } else if (userData['last_seen'] != null) {
       final parsed = DateTime.tryParse(userData['last_seen'].toString());
       _lastSeenTime = parsed?.toLocal();
-      _updateStatusText();
-      _restartStatusTimer();
+      if (_lastSeenTime == null) {
+        _chatStatus = 'был(а) давно';
+      } else {
+        _updateStatusText();
+        _restartStatusTimer();
+      }
     } else {
+      _statusTimer?.cancel();
+      _lastSeenTime = null;
       _chatStatus = 'был(а) давно';
     }
 
@@ -333,6 +464,10 @@ class ChatController extends ChangeNotifier {
   }
 
   void _updateStatusText() {
+    // Пока присутствие не получено, любой пересчёт перезаписал бы
+    // «загрузка...» на устаревшее «был(а) давно».
+    if (_presenceLoading) return;
+
     final prefix = _partnerUser?.gender == 'М'
         ? 'был'
         : (_partnerUser?.gender == 'Ж' ? 'была' : 'был(а)');
@@ -739,6 +874,10 @@ class ChatController extends ChangeNotifier {
       if (asInt(result['chat_id']) != _chatId) continue;
       if (asInt(result['userId']) == _myId) continue;
       if (_userId != null && asInt(result['userId']) != _userId) continue;
+
+      // Присутствие пришло по сокету — снимаем состояние загрузки.
+      _presenceLoading = false;
+      _presenceTimeoutTimer?.cancel();
 
       if (result['status'] == 'online') {
         _typingTimer?.cancel();

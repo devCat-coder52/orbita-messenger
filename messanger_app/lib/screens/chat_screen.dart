@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/message.dart';
+import '../../models/chat.dart';
 import '../../utils/logger.dart';
 import '../../services/socket_service.dart';
 import '../../widgets/error_dialog.dart';
@@ -25,6 +26,14 @@ class ChatScreen extends StatefulWidget {
   final int? chatId;
   final List<Message>? forwardMessages;
 
+  /// Снимок собеседника из списка чатов: имя, аватар, присутствие.
+  /// Позволяет показать шапку сразу, не дожидаясь ответа сети.
+  final Chat? seed;
+
+  /// Когда снимок был получен с сервера. Присутствие из снимка считается
+  /// достоверным только ограниченное время (см. ChatController).
+  final DateTime? seedFetchedAt;
+
   /// Сообщение, к которому прокрутить после открытия (переход из поиска).
   final int? initialMessageId;
 
@@ -32,6 +41,8 @@ class ChatScreen extends StatefulWidget {
     this.userId,
     this.chatId,
     this.forwardMessages,
+    this.seed,
+    this.seedFetchedAt,
     this.initialMessageId,
     super.key,
   });
@@ -61,6 +72,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _controller = ChatController(
       chatId: widget.chatId,
       userId: widget.userId,
+      seed: widget.seed,
+      seedFetchedAt: widget.seedFetchedAt,
       forwardMessages: widget.forwardMessages,
       onError: _showError,
       onScrollToBottom: _scrollToBottom,

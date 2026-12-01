@@ -50,6 +50,8 @@ const Chat = {
              COALESCE(ui.nick_name, u.login) as user_name,
              ui.avatar_url,
              CASE WHEN u.show_online THEN u.is_online ELSE FALSE END as is_online,
+             CASE WHEN u.show_last_seen THEN u.last_seen ELSE NULL END as last_seen,
+             NOT u.show_last_seen as last_seen_hidden,
              COALESCE((SELECT is_pinned FROM user_chats cuu WHERE cuu.chat_id = c.id AND cuu.user_id = $1), false) as is_pinned,
              COALESCE((SELECT is_muted FROM user_chats cuu WHERE cuu.chat_id = c.id AND cuu.user_id = $1), false) as is_muted,
              m.time_create as message_time,
