@@ -1,6 +1,6 @@
 {
   "name": "messanger_backend",
-  "version": "0.8.9",
+  "version": "0.8.16",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

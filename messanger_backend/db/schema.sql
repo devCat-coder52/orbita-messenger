@@ -70,3 +70,32 @@ CREATE INDEX IF NOT EXISTS idx_messages_status      ON messages (chat_id, status
 CREATE INDEX IF NOT EXISTS idx_user_chats_user      ON user_chats (user_id);
 CREATE INDEX IF NOT EXISTS idx_users_login          ON users (login);
 CREATE INDEX IF NOT EXISTS idx_users_email          ON users (email);
+
+-- Вложения сообщения (альбом). messages.image_url остаётся первым вложением
+-- ради совместимости со старыми сборками клиента.
+CREATE TABLE IF NOT EXISTS message_attachments (
+  id         BIGSERIAL PRIMARY KEY,
+  message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  kind       VARCHAR(16) NOT NULL DEFAULT 'image',
+  url        TEXT NOT NULL,
+  width      INTEGER,
+  height     INTEGER,
+  size       BIGINT,
+  position   INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (message_id, position)
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachments_message
+  ON message_attachments (message_id, position);
+
+-- Реакции: одна на пользователя, PRIMARY KEY гарантирует уникальность.
+CREATE TABLE IF NOT EXISTS message_reactions (
+  message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  emoji      VARCHAR(16) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (message_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_reactions_message
+  ON message_reactions (message_id);
