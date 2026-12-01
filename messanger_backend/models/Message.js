@@ -1,4 +1,5 @@
 const pool = require('../db');
+const Reaction = require('./Reaction');
 
 const Message = {
   add: async ({ chat_id, sender_id, content, reply_msg_id, source_user_id, time_create, is_encrypted = false, is_system = false, image_url, file_url, file_name, file_size, voice_url, voice_duration }) => {
@@ -103,6 +104,12 @@ const Message = {
     );
     const messages = [...result.rows].reverse();
     const hasMore = result.rows.length === limit;
+
+    // Реакции подтягиваем одним запросом на всю страницу, а не по сообщению.
+    const reactions = await Reaction.forMessages(messages.map((m) => m.id));
+    for (const message of messages) {
+      message.reactions = reactions.get(Number(message.id)) ?? [];
+    }
 
     return { messages, hasMore };
   },

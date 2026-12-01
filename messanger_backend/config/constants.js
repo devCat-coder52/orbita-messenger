@@ -37,8 +37,12 @@ module.exports = {
     MESSAGE_EDITED: 'message_edited',
     MESSAGE_DELETED: 'message_deleted',
     MESSAGE_STATUS_UPDATED: 'message_status_updated',
+    REACTION_UPDATED: 'reaction_updated',
     USER_TYPING: 'user_typing',
     CHAT_CREATED: 'chat_created',
     CHAT_DELETED: 'chat_deleted',
   },
+
+  // Набор реакций фиксирован: клиент показывает ровно эти эмодзи.
+  REACTION_EMOJIS: ['👍', '❤️', '😂', '😮', '😢', '🔥'],
 };

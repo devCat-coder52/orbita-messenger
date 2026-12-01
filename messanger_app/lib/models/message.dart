@@ -1,4 +1,5 @@
 import 'member.dart';
+import 'message_reaction.dart';
 
 enum MessageStatus {
   sending('sending'),
@@ -42,6 +43,9 @@ class Message {
   final String? voiceUrl;
   final int? voiceDurationSeconds;
 
+  /// Реакции на сообщение. Пустой список — реакций нет.
+  final List<MessageReaction> reactions;
+
   bool isSelected;
   bool isTemp;
 
@@ -62,6 +66,7 @@ class Message {
     this.fileSize,
     this.voiceUrl,
     this.voiceDurationSeconds,
+    this.reactions = const [],
     this.isSelected = false,
     this.isTemp = false,
   });
@@ -103,6 +108,7 @@ class Message {
       fileSize: _asInt(json['file_size']),
       voiceUrl: json['voice_url']?.toString(),
       voiceDurationSeconds: _asInt(json['voice_duration']),
+      reactions: _asReactions(json['reactions']),
       isSelected: json['is_selected'] == true,
       isTemp: json['is_temp'] == true,
     );
@@ -125,6 +131,7 @@ class Message {
     'file_size': fileSize,
     'voice_url': voiceUrl,
     'voice_duration': voiceDurationSeconds?.toString(),
+    'reactions': reactions.map((reaction) => reaction.toJson()).toList(),
     'is_selected': isSelected,
     'is_temp': isTemp,
   };
@@ -146,6 +153,7 @@ class Message {
     int? fileSize,
     String? voiceUrl,
     int? voiceDurationSeconds,
+    List<MessageReaction>? reactions,
     bool? isSelected,
     bool? isTemp,
   }) {
@@ -166,6 +174,7 @@ class Message {
       fileSize: fileSize ?? this.fileSize,
       voiceUrl: voiceUrl ?? this.voiceUrl,
       voiceDurationSeconds: voiceDurationSeconds ?? this.voiceDurationSeconds,
+      reactions: reactions ?? this.reactions,
       isSelected: isSelected ?? this.isSelected,
       isTemp: isTemp ?? this.isTemp,
     );
@@ -180,6 +189,15 @@ class Message {
   static Map<String, dynamic>? _asMap(Object? value) {
     if (value is Map) return Map<String, dynamic>.from(value);
     return null;
+  }
+
+  static List<MessageReaction> _asReactions(Object? value) {
+    if (value is! List) return const [];
+    return value
+        .whereType<Map>()
+        .map((item) => MessageReaction.fromJson(Map<String, dynamic>.from(item)))
+        .where((reaction) => reaction.emoji.isNotEmpty)
+        .toList();
   }
 
   static Map<String, dynamic>? buildReplyPayload(Message? replied) {

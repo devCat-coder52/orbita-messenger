@@ -12,6 +12,7 @@ import '../../widgets/message_status_icon.dart';
 import '../../widgets/voice_message_player.dart';
 
 import '../../models/message.dart';
+import '../../models/message_reaction.dart';
 import '../../models/member.dart';
 import '../../theme/app_theme.dart';
 
@@ -23,12 +24,15 @@ class ChatMessageBubbleWidget extends StatelessWidget {
   final int? editingMessageId;
   final int selectedCount;
   final bool isHighlighted;
-  final VoidCallback? onTap;
+  final void Function(Rect? anchor)? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onDeleteTemp;
   final void Function(Message replyTo)? onQuoteTap;
   final void Function(String imageUrl)? onImageTap;
   final void Function(String fileUrl, String fileName)? onFileTap;
+
+  /// Тап по чипу реакции: поставить, снять или заменить свою реакцию.
+  final void Function(String emoji)? onReactionTap;
 
   const ChatMessageBubbleWidget({
     super.key,
@@ -45,6 +49,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
     this.onQuoteTap,
     this.onImageTap,
     this.onFileTap,
+    this.onReactionTap,
   });
 
   static const double _maxImageSize = 200.0;
@@ -253,7 +258,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
     return GestureDetector(
       onTap: () {
         if (selectedCount > 0) {
-          onTap?.call();
+          onTap?.call(_anchorOf(context));
         } else if (!isLocal) {
           onImageTap?.call(displayUrl);
         }
@@ -279,7 +284,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
     return GestureDetector(
       onTap: () {
         if (selectedCount > 0) {
-          onTap?.call();
+          onTap?.call(_anchorOf(context));
         } else if (!isLocal) {
           onFileTap?.call(displayUrl, fileName);
         }
@@ -440,6 +445,13 @@ class ChatMessageBubbleWidget extends StatelessWidget {
     );
   }
 
+  /// Глобальные координаты виджета — якорь для контекстного меню.
+  Rect? _anchorOf(BuildContext context) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
   Widget _buildSelectionCheckbox(BuildContext context) {
     final t = context.app;
     final isSelected = message.isSelected;
@@ -448,7 +460,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
       height: 30,
       child: Center(
         child: GestureDetector(
-          onTap: onTap,
+          onTap: onTap == null ? null : () => onTap!(_anchorOf(context)),
           child: Icon(
             isSelected ? Icons.check_circle : Icons.circle_outlined,
             size: 24,
@@ -511,7 +523,17 @@ class ChatMessageBubbleWidget extends StatelessWidget {
         button: true,
         excludeSemantics: true,
         child: GestureDetector(
-          onTap: onTap,
+          onTap: onTap == null
+              ? null
+              : () {
+                  // Якорь для контекстного меню: где именно лежит пузырь,
+                  // чтобы карточка открылась рядом с ним.
+                  final box = context.findRenderObject() as RenderBox?;
+                  final rect = box != null && box.hasSize
+                      ? box.localToGlobal(Offset.zero) & box.size
+                      : null;
+                  onTap!(rect);
+                },
           onLongPress: onLongPress,
           excludeFromSemantics: true,
           child: Container(
@@ -566,7 +588,18 @@ class ChatMessageBubbleWidget extends StatelessWidget {
             padding: const EdgeInsets.only(left: 4.0),
             child: _buildSelectionCheckbox(context),
           ),
-        Flexible(child: bubble),
+        Flexible(
+          child: Column(
+            crossAxisAlignment:
+                _isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              bubble,
+              if (message.reactions.isNotEmpty && selectedCount == 0)
+                _buildReactions(context),
+            ],
+          ),
+        ),
         if (selectedCount > 0 && _isMe)
           Padding(
             padding: const EdgeInsets.only(right: 4.0),
@@ -578,6 +611,147 @@ class ChatMessageBubbleWidget extends StatelessWidget {
             child: _buildDeleteForwarding(context),
           ),
       ],
+    );
+  }
+
+  /// Чипы реакций под пузырём.
+  ///
+  /// Пока реакций на сообщении не больше трёх, показываем аватарки тех, кто
+  /// поставил; если больше — цифры. Подсвечивается только чип со своей
+  /// реакцией.
+  Widget _buildReactions(BuildContext context) {
+    final total = message.reactions.fold<int>(0, (sum, r) => sum + r.count);
+    final showAvatars = total <= 3;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        top: 1,
+        bottom: 2,
+        left: _isMe ? 0 : 10,
+        right: _isMe ? 10 : 0,
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        alignment: _isMe ? WrapAlignment.end : WrapAlignment.start,
+        children: [
+          for (final reaction in message.reactions)
+            _ReactionChip(
+              reaction: reaction,
+              myId: myId,
+              showAvatars: showAvatars,
+              onTap: onReactionTap == null
+                  ? null
+                  : () => onReactionTap!(reaction.emoji),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Чип реакции: эмодзи и либо аватарки поставивших, либо счётчик.
+class _ReactionChip extends StatelessWidget {
+  const _ReactionChip({
+    required this.reaction,
+    required this.myId,
+    required this.showAvatars,
+    this.onTap,
+  });
+
+  final MessageReaction reaction;
+  final int? myId;
+  final bool showAvatars;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.app;
+    final mine = reaction.isMine(myId);
+
+    final users = reaction.users.take(3).toList();
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        height: 28,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: mine
+              ? t.accent.withValues(alpha: 0.16)
+              : t.surfaceVariant,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: mine ? t.accent : t.divider),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(reaction.emoji, style: const TextStyle(fontSize: 14)),
+            if (showAvatars && users.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 20 + (users.length - 1) * 14,
+                height: 20,
+                child: Stack(
+                  children: [
+                    for (var i = 0; i < users.length; i++)
+                      Positioned(
+                        left: i * 14.0,
+                        child: _ReactionAvatar(user: users[i]),
+                      ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              const SizedBox(width: 5),
+              Text(
+                '${reaction.count}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: mine ? t.accent : t.textSecondary,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReactionAvatar extends StatelessWidget {
+  const _ReactionAvatar({required this.user});
+
+  final Member user;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.app;
+    final avatar = user.avatarUrl;
+
+    return SizedBox(
+      width: 20,
+      height: 20,
+      child: ClipOval(
+        child: avatar == null || avatar.isEmpty
+            ? Container(
+                color: t.secondary,
+                alignment: Alignment.center,
+                child: Text(
+                  user.name.isNotEmpty ? user.name[0].toUpperCase() : '?',
+                  style: TextStyle(fontSize: 10, color: t.textOnAccent),
+                ),
+              )
+            : CachedNetworkImage(
+                imageUrl: '${AppConfig.baseUrl}/$avatar',
+                width: 20,
+                height: 20,
+                fit: BoxFit.cover,
+                errorWidget: (_, _, _) => Container(color: t.secondary),
+              ),
+      ),
     );
   }
 }

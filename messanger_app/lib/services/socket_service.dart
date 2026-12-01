@@ -487,6 +487,14 @@ class SocketService {
     'is_local': isLocal,
   });
 
+  /// Поставить реакцию. Повторный вызов с другой эмодзи заменит прежнюю —
+  /// на сервере это UPSERT по (message_id, user_id).
+  static Future<SocketAckResult> setReaction(int messageId, String emoji) =>
+      emitWithAck('reaction_set', {'message_id': messageId, 'emoji': emoji});
+
+  static Future<SocketAckResult> removeReaction(int messageId) =>
+      emitWithAck('reaction_remove', {'message_id': messageId});
+
   static void onMessageAdded(Function(dynamic) callback) =>
       _addHandler('message_added', callback);
   static void offMessageAdded([Function(dynamic)? callback]) =>
@@ -506,6 +514,11 @@ class SocketService {
       _addHandler('message_status_updated', callback);
   static void offMessageStatusUpdated([Function(dynamic)? callback]) =>
       _removeHandler('message_status_updated', callback);
+
+  static void onReactionUpdated(Function(dynamic) callback) =>
+      _addHandler('reaction_updated', callback);
+  static void offReactionUpdated([Function(dynamic)? callback]) =>
+      _removeHandler('reaction_updated', callback);
 
   static void onChatCreated(Function(dynamic) callback) =>
       _addHandler('chat_created', callback);

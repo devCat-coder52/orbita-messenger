@@ -1,5 +1,6 @@
 const socketIo = require('socket.io');
 const Message = require('../models/Message');
+const Reaction = require('../models/Reaction');
 const pool = require('../db');
 const logger = require('../utils/logger');
 const { socketAuthMiddleware } = require('./socketAuth');
@@ -140,6 +141,8 @@ function handleConnection(socket) {
   socket.on('send_message', (data, cb) => handleSendMessage(socket, data, cb));
   socket.on('edit_message', (data, cb) => handleEditMessage(socket, data, cb));
   socket.on('delete_message', (data, cb) => handleDeleteMessage(socket, data, cb));
+  socket.on('reaction_set', (data, cb) => handleReaction(socket, data, cb, 'set'));
+  socket.on('reaction_remove', (data, cb) => handleReaction(socket, data, cb, 'remove'));
   socket.on('mark_as_read', (data, cb) => handleMarkAsRead(socket, data, cb));
   socket.on('typing', (data) => handleTyping(socket, data));
   socket.on('enter_chat', (chatId) => handleEnterChat(socket, chatId));
@@ -382,6 +385,7 @@ async function handleSendMessage(socket, data, ack) {
     );
     message.sender = senderRes.rows[0];
     message.forward = forwardPayload;
+    message.reactions = [];
 
     if (message.reply_to_message_id != null) {
       const replyRes = await pool.query(
@@ -570,6 +574,68 @@ async function handleDeleteMessage(socket, data, ack) {
   } catch (error) {
     logger.error('Ошибка удаления сообщения', { error, data });
     done({ status: 'error', error: 'INTERNAL_ERROR' });
+  }
+}
+
+/**
+ * Постановка и снятие реакции. Одна реакция на пользователя: повторный выбор
+ * другой эмодзи перезаписывает прежнюю (UPSERT в базе).
+ *
+ * Рассылка уходит всем участникам чата без флага «моя»: клиент вычисляет его
+ * сам по списку user_ids, иначе каждому пришлось бы отправлять свой payload.
+ */
+async function handleReaction(socket, data, ack, action) {
+  const done = (payload) => {
+    if (typeof ack === 'function') ack(payload);
+  };
+
+  const messageId = Number(data?.message_id);
+  const emoji = typeof data?.emoji === 'string' ? data.emoji.trim() : '';
+
+  if (!Number.isInteger(messageId) || messageId <= 0) {
+    return done({ status: 'error', error: 'INVALID_MESSAGE_ID' });
+  }
+  if (action === 'set' && !Reaction.isAllowed(emoji)) {
+    return done({ status: 'error', error: 'INVALID_EMOJI' });
+  }
+
+  try {
+    const res = await pool.query('SELECT chat_id FROM messages WHERE id = $1', [
+      messageId,
+    ]);
+    if (res.rowCount === 0) {
+      return done({ status: 'error', error: 'MESSAGE_NOT_FOUND' });
+    }
+
+    const chatId = res.rows[0].chat_id;
+    if (!(await isMemberOfChat(socket.userId, chatId))) {
+      logger.warn('reaction denied: not a member', {
+        userId: socket.userId,
+        messageId,
+      });
+      return done({ status: 'error', error: 'NOT_A_MEMBER' });
+    }
+
+    if (action === 'set') {
+      await Reaction.set(messageId, socket.userId, emoji);
+    } else {
+      await Reaction.remove(messageId, socket.userId);
+    }
+
+    const reactions = await Reaction.forMessage(messageId);
+    const room = toRoom(chatId);
+    if (room) {
+      io.to(room).emit(SOCKET_EVENTS.REACTION_UPDATED, {
+        chat_id: Number(chatId),
+        message_id: messageId,
+        reactions,
+      });
+    }
+
+    return done({ status: 'ok', reactions });
+  } catch (error) {
+    logger.error('Ошибка реакции на сообщение', { error: error.message, messageId });
+    return done({ status: 'error', error: 'INTERNAL_ERROR' });
   }
 }
 

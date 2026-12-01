@@ -32,6 +32,7 @@ class ChatMessageListWidget extends StatefulWidget {
     required this.onImageTap,
     required this.onFileTap,
     required this.onSwipeReply,
+    this.onReactionTap,
   });
 
   final List<Message> messages;
@@ -41,7 +42,7 @@ class ChatMessageListWidget extends StatefulWidget {
   final bool hasMoreMessages;
   final bool isLoadingHistory;
   final ScrollController scrollController;
-  final void Function(Message msg) onMessageTap;
+  final void Function(Message msg, Rect? anchor) onMessageTap;
   final void Function(Message msg) onMessageLongPress;
   final void Function(Message msg) onDeleteForwardedMessage;
   final void Function(Message replyTo) onReplyTap;
@@ -49,6 +50,9 @@ class ChatMessageListWidget extends StatefulWidget {
   final Function(String imageUrl) onImageTap;
   final void Function(String fileUrl, String fileName)? onFileTap;
   final void Function(Message msg) onSwipeReply;
+
+  /// Тап по чипу реакции: поставить или снять.
+  final void Function(Message msg, String emoji)? onReactionTap;
 
   @override
   State<ChatMessageListWidget> createState() => ChatMessageListState();
@@ -251,7 +255,7 @@ class ChatMessageListState extends State<ChatMessageListWidget> {
               editingMessageId: widget.editingMessageId,
               isHighlighted:
                   msg.id != null && _highlightedMessageId == msg.id,
-              onTap: () => widget.onMessageTap(msg),
+              onTap: (anchor) => widget.onMessageTap(msg, anchor),
               onLongPress: () => widget.onMessageLongPress(msg),
               onDeleteTemp: () => widget.onDeleteForwardedMessage(msg),
               onQuoteTap: (replyTo) {
@@ -259,6 +263,9 @@ class ChatMessageListState extends State<ChatMessageListWidget> {
               },
               onImageTap: widget.onImageTap,
               onFileTap: widget.onFileTap,
+              onReactionTap: widget.onReactionTap == null
+                  ? null
+                  : (emoji) => widget.onReactionTap!(msg, emoji),
             );
           }
 

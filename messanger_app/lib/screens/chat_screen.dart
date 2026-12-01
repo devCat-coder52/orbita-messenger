@@ -237,7 +237,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _navigateSearch(int direction) =>
       setState(() => _search.navigate(direction));
 
-  void _onMessageTap(Message msg) {
+  void _onMessageTap(Message msg, Rect? anchor) {
     if (msg.isSystem) return;
 
     _messageActions.onMessageTap(
@@ -246,10 +246,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       myId: _controller.myId,
       messages: _controller.messages,
       isEditingThis: _controller.editingMessageId != null,
+      anchor: anchor,
       onReply: () => _startReply(msg),
       onEdit: () => _changeEditing(msg),
       onDelete: _showDeleteConfirmation,
       onToggleSelection: () => _controller.toggleSelection(msg),
+      onReact: (emoji) => _controller.toggleReaction(msg, emoji),
     );
   }
 
@@ -448,6 +450,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     onReplyTap: _startReply,
                     onScrollToMessage: _revealMessage,
                     onSwipeReply: _startReply,
+                    onReactionTap: _controller.toggleReaction,
                     onFileTap: _downloadAndOpenFile,
                     onImageTap: (imageUrl) {
                       _mediaHandler.openImageViewer(context, imageUrl);

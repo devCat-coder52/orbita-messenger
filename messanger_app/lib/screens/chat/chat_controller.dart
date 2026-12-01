@@ -8,6 +8,7 @@ import '../../data/chat_repository.dart';
 import '../../models/chat.dart';
 import '../../models/member.dart';
 import '../../models/message.dart';
+import '../../models/message_reaction.dart';
 import '../../services/auth_service.dart';
 import '../../services/chat_service.dart';
 import '../../services/key_storage_service.dart';
@@ -169,6 +170,7 @@ class ChatController extends ChangeNotifier {
     SocketService.onMessageEdited(_onMessageEdited);
     SocketService.onMessageDeleted(_onMessageDeleted);
     SocketService.onMessageStatusUpdated(_onMessageStatusUpdated);
+    SocketService.onReactionUpdated(_onReactionUpdated);
     SocketService.onUserStatusChanged(_onUserStatusChanged);
     SocketService.onUserTyping(_onUserTyping);
     SocketService.addOnConnectionRestored(_onConnectionRestored);
@@ -218,6 +220,7 @@ class ChatController extends ChangeNotifier {
     SocketService.offMessageEdited(_onMessageEdited);
     SocketService.offMessageDeleted(_onMessageDeleted);
     SocketService.offMessageStatusUpdated(_onMessageStatusUpdated);
+    SocketService.offReactionUpdated(_onReactionUpdated);
     SocketService.offUserStatusChanged(_onUserStatusChanged);
     SocketService.offUserTyping(_onUserTyping);
     super.dispose();
@@ -866,6 +869,68 @@ class ChatController extends ChangeNotifier {
         }
       }
       _notify();
+    }
+  }
+
+  /// Реакции обновились: заменяем список у сообщения и перерисовываем ленту.
+  void _onReactionUpdated(dynamic data) {
+    if (data is! Map) return;
+    if (asInt(data['chat_id']) != _chatId) return;
+
+    final messageId = asInt(data['message_id']);
+    if (messageId == null) return;
+
+    final index = _messages.indexWhere((message) => message.id == messageId);
+    if (index == -1) return;
+
+    _messages[index] = _messages[index]
+        .copyWith(reactions: _parseReactions(data['reactions']));
+    _notify();
+  }
+
+  static List<MessageReaction> _parseReactions(Object? raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((item) => MessageReaction.fromJson(Map<String, dynamic>.from(item)))
+        .where((reaction) => reaction.emoji.isNotEmpty)
+        .toList();
+  }
+
+  /// Поставить или снять реакцию. Одна реакция на пользователя: выбор другой
+  /// эмодзи заменяет прежнюю, повторный выбор той же — снимает.
+  Future<void> toggleReaction(Message message, String emoji) async {
+    final messageId = message.id;
+    if (messageId == null || _disposed) return;
+
+    String? current;
+    for (final reaction in message.reactions) {
+      if (reaction.isMine(_myId)) {
+        current = reaction.emoji;
+        break;
+      }
+    }
+
+    final result = current == emoji
+        ? await SocketService.removeReaction(messageId)
+        : await SocketService.setReaction(messageId, emoji);
+
+    if (_disposed) return;
+
+    if (!result.ok) {
+      onError?.call('Не удалось обновить реакцию. Попробуйте ещё раз.');
+      return;
+    }
+
+    // Рассылка придёт и по сокету, но применим ответ сразу — без задержки.
+    final ack = result.data;
+    if (ack is Map && ack.containsKey('reactions')) {
+      final index = _messages.indexWhere((m) => m.id == messageId);
+      if (index != -1) {
+        _messages[index] = _messages[index]
+            .copyWith(reactions: _parseReactions(ack['reactions']));
+        _notify();
+      }
     }
   }
 
