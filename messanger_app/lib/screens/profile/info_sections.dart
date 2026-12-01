@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -468,45 +469,7 @@ class _ProfileEditSectionsState extends State<ProfileEditSections> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Autocomplete<String>(
-              initialValue: TextEditingValue(
-                text: widget.locationController.text,
-              ),
-              fieldViewBuilder:
-                  (
-                    context,
-                    textEditingController,
-                    focusNode,
-                    onFieldSubmitted,
-                  ) {
-                    return TextField(
-                      controller: textEditingController,
-                      focusNode: focusNode,
-                      decoration: const InputDecoration(
-                        labelText: 'Город',
-                        prefixIcon: Icon(Icons.location_on_outlined),
-                        border: OutlineInputBorder(),
-                      ),
-                      // Текст всегда синхронизируется с общим контроллером:
-                      // раньше город, введённый вручную без выбора подсказки,
-                      // при сохранении уходил пустым.
-                      onChanged: (value) =>
-                          widget.locationController.text = value,
-                    );
-                  },
-              optionsBuilder: (textEditingValue) async {
-                if (textEditingValue.text.isEmpty) {
-                  return const Iterable<String>.empty();
-                }
-                final cities = await LocationService().searchCities(
-                  textEditingValue.text,
-                );
-                return cities.map((c) => c.value);
-              },
-              displayStringForOption: (option) => option,
-              onSelected: (selection) =>
-                  widget.locationController.text = selection,
-            ),
+            child: _CityField(controller: widget.locationController),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -560,6 +523,156 @@ class _ProfileEditSectionsState extends State<ProfileEditSections> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Поле «Город» с подсказками.
+///
+/// Своё поле вместо стандартного `Autocomplete`: тот по тапу не пересчитывает
+/// подсказки, а лишь показывает ранее найденные опции. Из-за этого список либо
+/// не открывался повторно, либо оставался висеть после выбора.
+class _CityField extends StatefulWidget {
+  const _CityField({required this.controller});
+
+  /// Общий контроллер профиля: в нём хранится значение для сохранения.
+  final TextEditingController controller;
+
+  @override
+  State<_CityField> createState() => _CityFieldState();
+}
+
+class _CityFieldState extends State<_CityField> {
+  static const _debounceDelay = Duration(milliseconds: 250);
+  static const _maxListHeight = 180.0;
+
+  late final TextEditingController _fieldController;
+  final FocusNode _focusNode = FocusNode();
+
+  Timer? _debounce;
+  List<String> _options = const [];
+  bool _showOptions = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fieldController = TextEditingController(text: widget.controller.text);
+    _focusNode.addListener(_onFocusChanged);
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _focusNode.removeListener(_onFocusChanged);
+    _focusNode.dispose();
+    _fieldController.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (!_focusNode.hasFocus) {
+      _hideOptions();
+      return;
+    }
+    // Тап по полю с уже введённым городом снова показывает подсказки.
+    if (_fieldController.text.trim().isNotEmpty) {
+      _search(_fieldController.text);
+    }
+  }
+
+  void _onChanged(String value) {
+    widget.controller.text = value;
+    _debounce?.cancel();
+    _debounce = Timer(_debounceDelay, () => _search(value));
+  }
+
+  Future<void> _search(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      _hideOptions();
+      return;
+    }
+
+    final cities = await LocationService().searchCities(trimmed);
+    // Пока шёл запрос, текст могли изменить — старый ответ не применяем.
+    if (!mounted || _fieldController.text.trim() != trimmed) return;
+
+    setState(() {
+      _options = cities.map((c) => c.value).toList();
+      _showOptions = _options.isNotEmpty;
+    });
+  }
+
+  void _hideOptions() {
+    if (!mounted || !_showOptions) return;
+    setState(() {
+      _showOptions = false;
+      _options = const [];
+    });
+  }
+
+  void _selectCity(String city) {
+    _fieldController.value = TextEditingValue(
+      text: city,
+      selection: TextSelection.collapsed(offset: city.length),
+    );
+    widget.controller.text = city;
+
+    setState(() {
+      _showOptions = false;
+      _options = const [];
+    });
+    // Клавиатура и курсор убираются сразу после выбора.
+    _focusNode.unfocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _fieldController,
+          focusNode: _focusNode,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(
+            labelText: 'Город',
+            prefixIcon: Icon(Icons.location_on_outlined),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: _onChanged,
+          onSubmitted: (_) {
+            _hideOptions();
+            _focusNode.unfocus();
+          },
+        ),
+        if (_showOptions)
+          Container(
+            margin: const EdgeInsets.only(top: 4),
+            constraints: const BoxConstraints(maxHeight: _maxListHeight),
+            decoration: BoxDecoration(
+              color: theme.cardColor,
+              border: Border.all(color: theme.dividerColor),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ListView.builder(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              itemCount: _options.length,
+              itemBuilder: (context, index) {
+                final city = _options[index];
+                return ListTile(
+                  dense: true,
+                  title: Text(city),
+                  onTap: () => _selectCity(city),
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 }
