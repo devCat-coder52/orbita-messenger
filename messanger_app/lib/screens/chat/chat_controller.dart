@@ -8,6 +8,7 @@ import '../../data/chat_repository.dart';
 import '../../models/chat.dart';
 import '../../models/member.dart';
 import '../../models/message.dart';
+import '../../models/message_attachment.dart';
 import '../../models/message_reaction.dart';
 import '../../services/auth_service.dart';
 import '../../services/chat_service.dart';
@@ -915,6 +916,13 @@ class ChatController extends ChangeNotifier {
         ? await SocketService.removeReaction(messageId)
         : await SocketService.setReaction(messageId, emoji);
 
+    // Тактильный отклик важнее картинки и не ждёт ответа сервера.
+    if (current == emoji) {
+      HapticFeedback.selectionClick();
+    } else {
+      HapticFeedback.lightImpact();
+    }
+
     if (_disposed) return;
 
     if (!result.ok) {
@@ -1270,6 +1278,80 @@ class ChatController extends ChangeNotifier {
       if (_disposed) return;
       _replaceMessage(tempMsg, tempMsg.copyWith(status: MessageStatus.error));
       onError?.call('Ошибка отправки файла: $e');
+    }
+  }
+
+  /// Отправка альбома: фото режутся на группы по пять, каждая уходит
+  /// отдельным сообщением. Подпись — только у первого альбома, чтобы она
+  /// не повторялась трижды при выборе двенадцати снимков.
+  Future<void> sendAlbum(List<File> files, String caption) async {
+    final sender = _currentUser;
+    if (sender == null || files.isEmpty || _disposed) return;
+    if (!await _ensureChat()) return;
+
+    final chunks = <List<File>>[];
+    for (var i = 0; i < files.length; i += 5) {
+      final end = i + 5 > files.length ? files.length : i + 5;
+      chunks.add(files.sublist(i, end));
+    }
+
+    for (var index = 0; index < chunks.length; index++) {
+      if (_disposed) return;
+      final chunk = chunks[index];
+      final albumCaption = index == chunks.length - 1 ? caption : '';
+
+      final encrypted = await MessageCrypto.encryptWithStatus(
+        albumCaption,
+        _userId,
+      );
+      if (_disposed) return;
+
+      final tempMsg = Message(
+        sender: sender,
+        content: albumCaption,
+        timeCreate: DateTime.now().millisecondsSinceEpoch + index,
+        status: MessageStatus.sending,
+        isTemp: true,
+        attachments: [
+          for (var i = 0; i < chunk.length; i++)
+            MessageAttachment(url: 'temp:${chunk[i].path}', position: i),
+        ],
+      )..uploadProgress = 0;
+
+      _messages.add(tempMsg);
+      _notify();
+
+      var lastProgressAt = 0;
+      try {
+        final uploaded = await ChatService.sendImages(
+          _chatId!,
+          chunk,
+          tempMsg,
+          caption: encrypted.content,
+          isEncrypted: encrypted.encrypted,
+          onProgress: (sent, total) {
+            if (_disposed) return;
+            // Прогресс приходит очень часто — перерисовываем не чаще 6 раз в сек.
+            final now = DateTime.now().millisecondsSinceEpoch;
+            if (now - lastProgressAt < 150) return;
+            lastProgressAt = now;
+            tempMsg.uploadProgress = total > 0 ? sent / total : 0.0;
+            _notify();
+          },
+        );
+        if (_disposed) return;
+        // Сервер возвращает подпись в зашифрованном виде — показываем
+        // исходный текст, иначе в пузыре на секунду виден шифротекст.
+        final displayed = encrypted.encrypted
+            ? uploaded.copyWith(content: albumCaption)
+            : uploaded;
+        _replaceMessage(tempMsg, displayed);
+      } catch (e) {
+        if (_disposed) return;
+        _replaceMessage(tempMsg, tempMsg.copyWith(status: MessageStatus.error));
+        onError?.call('Не удалось отправить альбом: $e');
+        return;
+      }
     }
   }
 

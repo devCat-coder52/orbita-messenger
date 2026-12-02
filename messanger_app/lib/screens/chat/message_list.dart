@@ -33,6 +33,7 @@ class ChatMessageListWidget extends StatefulWidget {
     required this.onFileTap,
     required this.onSwipeReply,
     this.onReactionTap,
+    this.onAlbumTap,
   });
 
   final List<Message> messages;
@@ -53,6 +54,9 @@ class ChatMessageListWidget extends StatefulWidget {
 
   /// Тап по чипу реакции: поставить или снять.
   final void Function(Message msg, String emoji)? onReactionTap;
+
+  /// Тап по фотографии альбома.
+  final void Function(List<String> urls, int index)? onAlbumTap;
 
   @override
   State<ChatMessageListWidget> createState() => ChatMessageListState();
@@ -263,6 +267,7 @@ class ChatMessageListState extends State<ChatMessageListWidget> {
               },
               onImageTap: widget.onImageTap,
               onFileTap: widget.onFileTap,
+              onAlbumTap: widget.onAlbumTap,
               onReactionTap: widget.onReactionTap == null
                   ? null
                   : (emoji) => widget.onReactionTap!(msg, emoji),

@@ -8,7 +8,15 @@ const asyncHandler = require('../utils/asyncHandler');
 const { SOCKET_EVENTS } = require('../config/constants');
 const Chat = require('../models/Chat');
 
-async function deliverMessage({ chatId, senderId, timeCreate, fields, notification }) {
+async function deliverMessage({
+  chatId,
+  senderId,
+  timeCreate,
+  fields,
+  content = '',
+  attachments = null,
+  notification,
+}) {
   const io = getIO();
 
   const room = Number(chatId);
@@ -31,11 +39,20 @@ async function deliverMessage({ chatId, senderId, timeCreate, fields, notificati
   const message = await Message.add({
     chat_id: room,
     sender_id: senderId,
-    content: '',
+    content,
     source_user_id: null,
     time_create: safeTime,
     ...fields,
   });
+
+  if (attachments && attachments.length > 0) {
+    await Message.addAttachments(message.id, attachments);
+    message.attachments = attachments;
+  } else {
+    message.attachments = [];
+  }
+
+  message.reactions = [];
 
   const senderRes = await pool.query(
     `SELECT u.id, COALESCE(ui.nick_name, u.login) AS name, ui.avatar_url
@@ -98,6 +115,55 @@ exports.sendImage = asyncHandler(async (req, res) => {
     timeCreate: req.body.time_create,
     fields: { image_url: imageUrl },
     notification: { senderName: 'Инкогнито', body: '[Фотография]', imageUrl },
+  });
+
+  res.status(201).json(message);
+});
+
+/**
+ * Альбом: до пяти фотографий в одном сообщении.
+ * `image_url` дублирует первое фото — для сборок, которые ещё не знают
+ * про `attachments`.
+ */
+exports.sendImages = asyncHandler(async (req, res) => {
+  const files = Array.isArray(req.files) ? req.files : [];
+  if (files.length === 0) {
+    const error = new Error('Не выбрано ни одной фотографии');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const { chatId } = req.params;
+  const senderId = req.userId;
+  const caption = typeof req.body.content === 'string' ? req.body.content : '';
+  const isEncrypted =
+    req.body.is_encrypted === 'true' || req.body.is_encrypted === true;
+
+  const attachments = files.map((file, index) => ({
+    kind: 'image',
+    url: `/uploads/messages/images/${file.filename}`,
+    size: file.size,
+    position: index,
+  }));
+
+  const message = await deliverMessage({
+    chatId,
+    senderId,
+    timeCreate: req.body.time_create,
+    content: caption,
+    fields: {
+      image_url: attachments[0].url,
+      is_encrypted: isEncrypted,
+    },
+    attachments,
+    notification: {
+      senderName: 'Инкогнито',
+      body:
+        attachments.length > 1
+          ? `[Фото] ${attachments.length}`
+          : '[Фотография]',
+      imageUrl: attachments[0].url,
+    },
   });
 
   res.status(201).json(message);

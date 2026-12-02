@@ -6,11 +6,41 @@ import 'dart:io';
 import '../utils/logger.dart';
 import '../theme/app_theme.dart';
 
-class PhotoViewerScreen extends StatelessWidget {
-  final String imageUrl;
+/// Просмотр фотографии или альбома: свайп листает снимки одного сообщения.
+class PhotoViewerScreen extends StatefulWidget {
+  const PhotoViewerScreen({
+    super.key,
+    required this.images,
+    this.initialIndex = 0,
+    this.fileName,
+  });
+
+  final List<String> images;
+  final int initialIndex;
   final String? fileName;
 
-  const PhotoViewerScreen({super.key, required this.imageUrl, this.fileName});
+  @override
+  State<PhotoViewerScreen> createState() => _PhotoViewerScreenState();
+}
+
+class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
+  late final PageController _pageController;
+  late int _index;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.initialIndex.clamp(0, widget.images.length - 1);
+    _pageController = PageController(initialPage: _index);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  String get _currentUrl => widget.images[_index];
 
   Future<void> _savePhoto(BuildContext context) async {
     try {
@@ -19,7 +49,7 @@ class PhotoViewerScreen extends StatelessWidget {
       final fileName = 'orbita_${DateTime.now().millisecondsSinceEpoch}.jpg';
       final filePath = '${tempDir.path}/$fileName';
 
-      await dio.download(imageUrl, filePath);
+      await dio.download(_currentUrl, filePath);
 
       Directory? externalDir;
       if (Platform.isAndroid) {
@@ -68,12 +98,20 @@ class PhotoViewerScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.app;
+    final multiple = widget.images.length > 1;
+
     return Scaffold(
       backgroundColor: t.overlayDark,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: IconThemeData(color: t.splashForeground),
+        title: multiple
+            ? Text(
+                '${_index + 1} / ${widget.images.length}',
+                style: TextStyle(color: t.splashForeground, fontSize: 15),
+              )
+            : null,
         actions: [
           IconButton(
             tooltip: 'Сохранить фото',
@@ -82,16 +120,21 @@ class PhotoViewerScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: Center(
-        child: Hero(
-          tag: imageUrl,
-          child: PhotoView(
-            imageProvider: NetworkImage(imageUrl),
-            minScale: PhotoViewComputedScale.contained,
-            maxScale: PhotoViewComputedScale.covered * 2,
-            backgroundDecoration: BoxDecoration(color: t.overlayDark),
-          ),
-        ),
+      body: PageView.builder(
+        controller: _pageController,
+        itemCount: widget.images.length,
+        onPageChanged: (index) => setState(() => _index = index),
+        itemBuilder: (context, index) {
+          final url = widget.images[index];
+          return Center(
+            child: PhotoView(
+              imageProvider: NetworkImage(url),
+              minScale: PhotoViewComputedScale.contained,
+              maxScale: PhotoViewComputedScale.covered * 2,
+              backgroundDecoration: BoxDecoration(color: t.overlayDark),
+            ),
+          );
+        },
       ),
     );
   }

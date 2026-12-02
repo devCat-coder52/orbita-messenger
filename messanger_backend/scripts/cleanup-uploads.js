@@ -35,6 +35,8 @@ async function collectReferencedUrls() {
     SELECT file_url FROM messages WHERE file_url IS NOT NULL
     UNION ALL
     SELECT voice_url FROM messages WHERE voice_url IS NOT NULL
+    UNION ALL
+    SELECT url FROM message_attachments WHERE url IS NOT NULL
   `);
 
   return rows.map((row) => row.url);

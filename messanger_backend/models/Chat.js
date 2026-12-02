@@ -61,7 +61,9 @@ const Chat = {
              m.is_encrypted as message_is_encrypted,
              m.status as message_status,
              COALESCE(NULLIF(m.content, ''), m.file_name) as message_preview,
+             COALESCE(att.cnt, 0) as message_attachments_count,
              CASE
+               WHEN COALESCE(att.cnt, 0) > 1 THEN 'album'
                WHEN m.image_url IS NOT NULL THEN 'image'
                WHEN m.file_url IS NOT NULL THEN 'file'
                WHEN m.voice_url IS NOT NULL THEN 'voice'
@@ -79,6 +81,11 @@ const Chat = {
              WHERE del_for_user_id IS NULL OR del_for_user_id != $1
               ORDER BY chat_id, time_create DESC
             ) m ON c.id = m.chat_id
+          LEFT JOIN LATERAL (
+            SELECT COUNT(*)::integer AS cnt
+              FROM message_attachments ma
+             WHERE ma.message_id = m.id
+            ) att ON true
           LEFT JOIN (
             SELECT chat_id, COUNT(*)::integer as unread_count
               FROM messages

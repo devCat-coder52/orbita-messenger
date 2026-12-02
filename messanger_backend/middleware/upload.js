@@ -112,6 +112,13 @@ const uploadImage = multer({
   limits: { fileSize: IMAGE_MAX_SIZE },
 });
 
+/** Альбом: до пяти фотографий за один запрос. */
+const uploadImages = multer({
+  storage: multer.diskStorage(diskStorageOptions(MESSAGES_DIR)),
+  fileFilter: imageFilter,
+  limits: { fileSize: IMAGE_MAX_SIZE, files: 5 },
+});
+
 const uploadFile = multer({
   storage: multer.diskStorage(diskStorageOptions(FILES_DIR)),
   fileFilter: anyFileFilter,
@@ -126,6 +133,7 @@ const uploadVoice = multer({
 
 module.exports = {
   uploadImage,
+  uploadImages,
   uploadFile,
   uploadVoice,
   imageFilter,

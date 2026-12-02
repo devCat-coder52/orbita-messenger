@@ -31,6 +31,9 @@ class ChatMessageBubbleWidget extends StatelessWidget {
   final void Function(String imageUrl)? onImageTap;
   final void Function(String fileUrl, String fileName)? onFileTap;
 
+  /// Тап по фотографии альбома: открыть просмотрщик на выбранном снимке.
+  final void Function(List<String> urls, int index)? onAlbumTap;
+
   /// Тап по чипу реакции: поставить, снять или заменить свою реакцию.
   final void Function(String emoji)? onReactionTap;
 
@@ -49,6 +52,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
     this.onQuoteTap,
     this.onImageTap,
     this.onFileTap,
+    this.onAlbumTap,
     this.onReactionTap,
   });
 
@@ -57,6 +61,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
   bool get _isMe => message.sender.id == myId;
   bool get _isForwarding => message.isForwarding;
   bool get _hasImage => message.hasImage;
+  bool get _hasAlbum => message.attachments.length > 1;
   bool get _hasFile => message.hasFile;
   bool get _hasVoice => message.hasVoice;
 
@@ -255,18 +260,236 @@ class ChatMessageBubbleWidget extends StatelessWidget {
             ),
     );
 
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onTap: () {
+            if (selectedCount > 0) {
+              onTap?.call(_anchorOf(context));
+            } else if (!isLocal) {
+              onImageTap?.call(displayUrl);
+            }
+          },
+          child: SizedBox(
+            width: _maxImageSize,
+            height: _maxImageSize,
+            child: image,
+          ),
+        ),
+        // Подпись к одиночному фото — как у альбома, под снимком.
+        if (message.content.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: _maxImageSize),
+            child: Text(message.content, style: _textStyle(context)),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Сетка альбома: 2 фото рядом, 3 — большое и два малых, 4 — квадрат,
+  /// 5 — широкое сверху и четыре снизу.
+  Widget _buildAlbumContent(BuildContext context) {
+    final t = context.app;
+    final urls = message.albumUrls;
+    final count = urls.length;
+    final isUploading = message.status == MessageStatus.sending;
+    final progress = message.uploadProgress ?? 0;
+
+    const gap = 3.0;
+    const big = 172.0;
+    const small = 130.0;
+
+    Widget tile(int index, double w, double h) =>
+        _albumTile(context, urls, index, w, h);
+
+    final Widget grid;
+    if (count == 2) {
+      grid = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          tile(0, small, small),
+          const SizedBox(width: gap),
+          tile(1, small, small),
+        ],
+      );
+    } else if (count == 3) {
+      grid = Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          tile(0, big, big),
+          const SizedBox(width: gap),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tile(1, 88, 84.5),
+              const SizedBox(height: gap),
+              tile(2, 88, 84.5),
+            ],
+          ),
+        ],
+      );
+    } else if (count == 4) {
+      grid = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tile(0, small, small),
+              const SizedBox(width: gap),
+              tile(1, small, small),
+            ],
+          ),
+          const SizedBox(height: gap),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tile(2, small, small),
+              const SizedBox(width: gap),
+              tile(3, small, small),
+            ],
+          ),
+        ],
+      );
+    } else {
+      grid = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          tile(0, 263, 138),
+          const SizedBox(height: gap),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 1; i < count; i++) ...[
+                if (i > 1) const SizedBox(width: gap),
+                tile(i, 63.5, 60),
+              ],
+            ],
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Stack(
+          children: [
+            grid,
+            if (isUploading)
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.surface.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: t.divider),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Отправка ${(progress * 100).round()}%',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: t.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            width: 110,
+                            height: 3,
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              backgroundColor: t.surfaceVariant,
+                              color: t.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        if (message.content.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(message.content, style: _textStyle(context)),
+        ],
+        const SizedBox(height: 2),
+        // Время и галочки прижимаем к правому краю, как у одиночного фото.
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: _buildMetaInfo(context),
+        ),
+      ],
+    );
+  }
+
+  String _absoluteUrl(String url) =>
+      url.startsWith('http://') || url.startsWith('https://')
+          ? url
+          : '${AppConfig.baseUrl}$url';
+
+  Widget _albumTile(
+    BuildContext context,
+    List<String> urls,
+    int index,
+    double width,
+    double height,
+  ) {
+    final t = context.app;
+    final url = urls[index];
+    final isTemp = url.startsWith('temp:');
+
     return GestureDetector(
       onTap: () {
-        if (selectedCount > 0) {
-          onTap?.call(_anchorOf(context));
-        } else if (!isLocal) {
-          onImageTap?.call(displayUrl);
-        }
+        // Временные снимки ещё не на сервере — открывать нечего.
+        if (isTemp) return;
+        // Просмотрщику нужны абсолютные ссылки, иначе NetworkImage молчит.
+        onAlbumTap?.call(
+          [for (final item in urls) _absoluteUrl(item)],
+          index,
+        );
       },
-      child: SizedBox(
-        width: _maxImageSize,
-        height: _maxImageSize,
-        child: image,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: isTemp
+              ? Image.file(
+                  File(url.substring(5)),
+                  fit: BoxFit.cover,
+                  cacheWidth: 400,
+                  errorBuilder: (_, _, _) =>
+                      Container(color: t.surfaceVariant),
+                )
+              : CachedNetworkImage(
+                  imageUrl: '${AppConfig.baseUrl}$url',
+                  fit: BoxFit.cover,
+                  placeholder: (_, _) => Container(color: t.surfaceVariant),
+                  errorWidget: (_, _, _) =>
+                      Container(color: t.surfaceVariant),
+                ),
+        ),
       ),
     );
   }
@@ -558,17 +781,19 @@ class ChatMessageBubbleWidget extends StatelessWidget {
                     _buildForwardHeader(context, Member.fromMap(forwardFrom)),
                   if (hasReplyHeader)
                     _buildReplyHeader(context, Message.fromJson(replyPayload)),
-                  if (!hasImage && !hasFile && !hasVoice)
+                  if (!_hasAlbum && !hasImage && !hasFile && !hasVoice)
                     _buildTextWithMeta(context)
                   else ...[
-                    if (hasImage)
+                    if (_hasAlbum)
+                      _buildAlbumContent(context)
+                    else if (hasImage)
                       _buildImageContent(context)
                     else if (hasFile)
                       _buildFileContent(context)
                     else
                       _buildVoiceContent(),
-                    const SizedBox(height: 2),
-                    _buildMetaInfo(context),
+                    if (!_hasAlbum) const SizedBox(height: 2),
+                    if (!_hasAlbum) _buildMetaInfo(context),
                   ],
                 ],
               ),
@@ -637,6 +862,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
         children: [
           for (final reaction in message.reactions)
             _ReactionChip(
+              key: ValueKey(reaction.emoji),
               reaction: reaction,
               myId: myId,
               showAvatars: showAvatars,
@@ -651,8 +877,13 @@ class ChatMessageBubbleWidget extends StatelessWidget {
 }
 
 /// Чип реакции: эмодзи и либо аватарки поставивших, либо счётчик.
-class _ReactionChip extends StatelessWidget {
+///
+/// Появляется с пружинкой, а при изменении реакции (поставили, сняли,
+/// добавили ещё одну) коротко «подпрыгивает». При включённом в системе
+/// «уменьшении движения» анимация отключается.
+class _ReactionChip extends StatefulWidget {
   const _ReactionChip({
+    super.key,
     required this.reaction,
     required this.myId,
     required this.showAvatars,
@@ -665,56 +896,139 @@ class _ReactionChip extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_ReactionChip> createState() => _ReactionChipState();
+}
+
+class _ReactionChipState extends State<_ReactionChip>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+  late final Animation<double> _lift;
+  bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+
+    _scale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 0.82, end: 1.12)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 55,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.12, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 45,
+      ),
+    ]).animate(_controller);
+
+    // Эмодзи подпрыгивает чуть сильнее чипа — это и читается как отклик.
+    _lift = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 0.0, end: -3.0)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 45,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: -3.0, end: 0.0)
+            .chain(CurveTween(curve: Curves.easeIn)),
+        weight: 55,
+      ),
+    ]).animate(_controller);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.of(context).disableAnimations;
+    if (_reduceMotion) {
+      _controller.value = 1;
+    } else if (!_controller.isAnimating && _controller.value == 0) {
+      _controller.forward();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReactionChip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final changed =
+        oldWidget.reaction.count != widget.reaction.count ||
+        oldWidget.reaction.emoji != widget.reaction.emoji;
+    if (changed && !_reduceMotion) _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = context.app;
-    final mine = reaction.isMine(myId);
+    final mine = widget.reaction.isMine(widget.myId);
+    final users = widget.reaction.users.take(3).toList();
 
-    final users = reaction.users.take(3).toList();
-
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: mine
-              ? t.accent.withValues(alpha: 0.16)
-              : t.surfaceVariant,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: mine ? t.accent : t.divider),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(reaction.emoji, style: const TextStyle(fontSize: 14)),
-            if (showAvatars && users.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              SizedBox(
-                width: 20 + (users.length - 1) * 14,
-                height: 20,
-                child: Stack(
-                  children: [
-                    for (var i = 0; i < users.length; i++)
-                      Positioned(
-                        left: i * 14.0,
-                        child: _ReactionAvatar(user: users[i]),
-                      ),
-                  ],
+    return ScaleTransition(
+      scale: _scale,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: mine ? t.accent.withValues(alpha: 0.16) : t.surfaceVariant,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: mine ? t.accent : t.divider),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedBuilder(
+                animation: _lift,
+                builder: (context, child) => Transform.translate(
+                  offset: Offset(0, _lift.value),
+                  child: child,
+                ),
+                child: Text(
+                  widget.reaction.emoji,
+                  style: const TextStyle(fontSize: 14),
                 ),
               ),
-            ] else ...[
-              const SizedBox(width: 5),
-              Text(
-                '${reaction.count}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: mine ? t.accent : t.textSecondary,
+              if (widget.showAvatars && users.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 20 + (users.length - 1) * 14,
+                  height: 20,
+                  child: Stack(
+                    children: [
+                      for (var i = 0; i < users.length; i++)
+                        Positioned(
+                          left: i * 14.0,
+                          child: _ReactionAvatar(user: users[i]),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
+              ] else ...[
+                const SizedBox(width: 5),
+                Text(
+                  '${widget.reaction.count}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: mine ? t.accent : t.textSecondary,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

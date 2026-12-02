@@ -1,7 +1,7 @@
 import '../utils/json_utils.dart';
 import '../utils/time_formatter.dart';
 
-enum ChatMessageType { text, image, voice, file }
+enum ChatMessageType { text, image, voice, file, album }
 
 enum ChatMessageStatus { sent, read }
 
@@ -29,6 +29,9 @@ class Chat {
   int unreadCount;
   ChatMessageStatus messageStatus;
 
+  /// Сколько фотографий в последнем сообщении, если это альбом.
+  int messageAttachmentsCount;
+
   Chat({
     this.chatId,
     required this.userId,
@@ -47,6 +50,7 @@ class Chat {
     required this.messageType,
     this.unreadCount = 0,
     this.messageStatus = ChatMessageStatus.sent,
+    this.messageAttachmentsCount = 0,
   });
 
   factory Chat.fromJson(Map<String, dynamic> json) {
@@ -69,6 +73,7 @@ class Chat {
       messageIsEncrypted: json['message_is_encrypted'] == true,
       messageType: MessageTypeX.parse(json['message_type']),
       unreadCount: asIntOr(json['unread_count'], 0),
+      messageAttachmentsCount: asIntOr(json['message_attachments_count'], 0),
       messageStatus: json['message_status'] == 'read'
           ? ChatMessageStatus.read
           : ChatMessageStatus.sent,
@@ -93,7 +98,17 @@ class Chat {
     'message_type': messageType.name,
     'unread_count': unreadCount,
     'message_status': messageStatus.name,
+    'message_attachments_count': messageAttachmentsCount,
   };
+
+  static String _photosWord(int count) {
+    final mod100 = count % 100;
+    final mod10 = count % 10;
+    if (mod100 >= 11 && mod100 <= 14) return 'фотографий';
+    if (mod10 == 1) return 'фотография';
+    if (mod10 >= 2 && mod10 <= 4) return 'фотографии';
+    return 'фотографий';
+  }
 
   String get formattedTime {
     if (messageTime == null) return '';
@@ -104,6 +119,10 @@ class Chat {
   String get previewText {
     if (messageForwarder != null) return 'Пересланное сообщение';
     return switch (messageType) {
+      ChatMessageType.album =>
+        messageAttachmentsCount > 0
+            ? '$messageAttachmentsCount ${_photosWord(messageAttachmentsCount)}'
+            : 'Альбом',
       ChatMessageType.image => 'Фотография',
       ChatMessageType.voice => 'Голосовое сообщение',
       ChatMessageType.file => 'Файл',
@@ -140,6 +159,7 @@ extension MessageTypeX on ChatMessageType {
       'image' => ChatMessageType.image,
       'voice' => ChatMessageType.voice,
       'file' => ChatMessageType.file,
+      'album' => ChatMessageType.album,
       _ => ChatMessageType.text,
     };
   }

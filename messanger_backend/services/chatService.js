@@ -256,13 +256,26 @@ class ChatService {
       [id]
     );
 
+    // Альбомные вложения нужно собрать до удаления: строки уйдут каскадом.
+    const albumRes = await pool.query(
+      `SELECT ma.url
+         FROM message_attachments ma
+         JOIN messages m ON m.id = ma.message_id
+        WHERE m.chat_id = $1`,
+      [id]
+    );
+    const albumUrls = albumRes.rows.map((r) => r.url).filter(Boolean);
+
     const deletedMsgs = await Chat.deleteAllMessages(id);
     await pool.query('DELETE FROM chats WHERE id = $1', [id]);
 
     let media = [];
-    if (deletedMsgs.length > 0) {
+    if (deletedMsgs.length > 0 || albumUrls.length > 0) {
       media = await Message.checkMedia({
-        image: deletedMsgs.map((m) => m.image_url).filter(Boolean),
+        image: [
+          ...deletedMsgs.map((m) => m.image_url).filter(Boolean),
+          ...albumUrls,
+        ],
         file: deletedMsgs.map((m) => m.file_url).filter(Boolean),
         voice: deletedMsgs.map((m) => m.voice_url).filter(Boolean),
       });

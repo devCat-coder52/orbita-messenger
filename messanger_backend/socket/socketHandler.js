@@ -386,6 +386,7 @@ async function handleSendMessage(socket, data, ack) {
     message.sender = senderRes.rows[0];
     message.forward = forwardPayload;
     message.reactions = [];
+    message.attachments = [];
 
     if (message.reply_to_message_id != null) {
       const replyRes = await pool.query(
@@ -545,18 +546,29 @@ async function handleDeleteMessage(socket, data, ack) {
     // «Удалить для всех» доступно только автору. Чужое сообщение
     // удаляется только у себя, даже если клиент прислал is_local = false.
     const deleteForEveryone = !is_local && sender_id === socket.userId;
+
+    // Вложения альбома собираем до удаления: строки уйдут каскадом.
+    let albumUrls = [];
+    if (deleteForEveryone) {
+      const albumRes = await pool.query(
+        'SELECT url FROM message_attachments WHERE message_id = $1',
+        [message_id]
+      );
+      albumUrls = albumRes.rows.map((r) => r.url).filter(Boolean);
+    }
+
     const row = await Message.delete({
       message_id,
       user_id: deleteForEveryone ? null : socket.userId,
     });
     if (row) {
       const mediaUrl = row.image_url || row.file_url || row.voice_url;
-      if (mediaUrl) {
+      if (mediaUrl || albumUrls.length > 0) {
         const mediaUrls = {
-          image: row.image_url ? [row.image_url] : null,
+          image: [...(row.image_url ? [row.image_url] : []), ...albumUrls],
           file: row.file_url ? [row.file_url] : null,
           voice: row.voice_url ? [row.voice_url] : null
-        }
+        };
         const deletedMedia = await Message.checkMedia(mediaUrls);
         await deleteMediaFiles(deletedMedia);
       }

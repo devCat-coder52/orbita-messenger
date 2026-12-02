@@ -111,7 +111,73 @@ const Message = {
       message.reactions = reactions.get(Number(message.id)) ?? [];
     }
 
+    // Вложения альбомов — так же, одним запросом на страницу.
+    const attachments = await Message.attachmentsForMessages(
+      messages.map((m) => m.id)
+    );
+    for (const message of messages) {
+      message.attachments = attachments.get(Number(message.id)) ?? [];
+    }
+
     return { messages, hasMore };
+  },
+
+  /** Вложения альбома: несколько фотографий в одном сообщении. */
+  addAttachments: async (messageId, attachments) => {
+    if (!Array.isArray(attachments) || attachments.length === 0) return;
+
+    const values = [];
+    const params = [];
+    attachments.forEach((att, index) => {
+      const base = index * 7;
+      values.push(
+        `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`
+      );
+      params.push(
+        messageId,
+        att.kind || 'image',
+        att.url,
+        att.width ?? null,
+        att.height ?? null,
+        att.size ?? null,
+        att.position ?? index
+      );
+    });
+
+    await pool.query(
+      `INSERT INTO message_attachments (message_id, kind, url, width, height, size, position)
+       VALUES ${values.join(', ')}`,
+      params
+    );
+  },
+
+  /** Вложения для набора сообщений — одним запросом на страницу истории. */
+  attachmentsForMessages: async (messageIds) => {
+    const map = new Map();
+    const ids = [...new Set(messageIds.map(Number).filter(Number.isInteger))];
+    if (ids.length === 0) return map;
+
+    const result = await pool.query(
+      `SELECT message_id, kind, url, width, height, size, position
+         FROM message_attachments
+        WHERE message_id = ANY($1::bigint[])
+        ORDER BY message_id, position`,
+      [ids]
+    );
+
+    for (const row of result.rows) {
+      const messageId = Number(row.message_id);
+      if (!map.has(messageId)) map.set(messageId, []);
+      map.get(messageId).push({
+        kind: row.kind,
+        url: row.url,
+        width: row.width,
+        height: row.height,
+        size: row.size === null ? null : Number(row.size),
+        position: row.position,
+      });
+    }
+    return map;
   },
 
   checkMedia: async (mediaUrls) => {
@@ -121,7 +187,9 @@ const Message = {
       UNION
       SELECT DISTINCT file_url  AS url FROM messages WHERE file_url  = ANY($2::text[])
       UNION
-      SELECT DISTINCT voice_url AS url FROM messages WHERE voice_url = ANY($3::text[])`,
+      SELECT DISTINCT voice_url AS url FROM messages WHERE voice_url = ANY($3::text[])
+      UNION
+      SELECT DISTINCT url AS url FROM message_attachments WHERE url = ANY($1::text[])`,
       [mediaUrls.image, mediaUrls.file, mediaUrls.voice]
     );
 

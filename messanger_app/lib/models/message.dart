@@ -1,4 +1,5 @@
 import 'member.dart';
+import 'message_attachment.dart';
 import 'message_reaction.dart';
 
 enum MessageStatus {
@@ -46,6 +47,12 @@ class Message {
   /// Реакции на сообщение. Пустой список — реакций нет.
   final List<MessageReaction> reactions;
 
+  /// Фотографии альбома. У обычного сообщения пусто.
+  final List<MessageAttachment> attachments;
+
+  /// Прогресс отправки альбома, 0..1. Живёт только пока сообщение временное.
+  double? uploadProgress;
+
   bool isSelected;
   bool isTemp;
 
@@ -67,6 +74,8 @@ class Message {
     this.voiceUrl,
     this.voiceDurationSeconds,
     this.reactions = const [],
+    this.attachments = const [],
+    this.uploadProgress,
     this.isSelected = false,
     this.isTemp = false,
   });
@@ -79,6 +88,12 @@ class Message {
   }
 
   bool get hasImage => imageUrl != null && imageUrl!.isNotEmpty;
+
+  /// Альбом: больше одной фотографии в одном сообщении.
+  bool get hasAlbum => attachments.length > 1;
+
+  List<String> get albumUrls =>
+      attachments.map((attachment) => attachment.url).toList();
   bool get hasFile => fileUrl != null && fileUrl!.isNotEmpty;
   bool get hasVoice => voiceUrl != null && voiceUrl!.isNotEmpty;
   bool get isForwarding => status == MessageStatus.forwarding;
@@ -109,6 +124,7 @@ class Message {
       voiceUrl: json['voice_url']?.toString(),
       voiceDurationSeconds: _asInt(json['voice_duration']),
       reactions: _asReactions(json['reactions']),
+      attachments: _asAttachments(json['attachments']),
       isSelected: json['is_selected'] == true,
       isTemp: json['is_temp'] == true,
     );
@@ -132,6 +148,7 @@ class Message {
     'voice_url': voiceUrl,
     'voice_duration': voiceDurationSeconds?.toString(),
     'reactions': reactions.map((reaction) => reaction.toJson()).toList(),
+    'attachments': attachments.map((att) => att.toJson()).toList(),
     'is_selected': isSelected,
     'is_temp': isTemp,
   };
@@ -154,6 +171,7 @@ class Message {
     String? voiceUrl,
     int? voiceDurationSeconds,
     List<MessageReaction>? reactions,
+    List<MessageAttachment>? attachments,
     bool? isSelected,
     bool? isTemp,
   }) {
@@ -175,6 +193,7 @@ class Message {
       voiceUrl: voiceUrl ?? this.voiceUrl,
       voiceDurationSeconds: voiceDurationSeconds ?? this.voiceDurationSeconds,
       reactions: reactions ?? this.reactions,
+      attachments: attachments ?? this.attachments,
       isSelected: isSelected ?? this.isSelected,
       isTemp: isTemp ?? this.isTemp,
     );
@@ -189,6 +208,17 @@ class Message {
   static Map<String, dynamic>? _asMap(Object? value) {
     if (value is Map) return Map<String, dynamic>.from(value);
     return null;
+  }
+
+  static List<MessageAttachment> _asAttachments(Object? value) {
+    if (value is! List) return const [];
+    final attachments = value
+        .whereType<Map>()
+        .map((item) => MessageAttachment.fromJson(Map<String, dynamic>.from(item)))
+        .where((attachment) => attachment.url.isNotEmpty)
+        .toList();
+    attachments.sort((a, b) => a.position.compareTo(b.position));
+    return attachments;
   }
 
   static List<MessageReaction> _asReactions(Object? value) {

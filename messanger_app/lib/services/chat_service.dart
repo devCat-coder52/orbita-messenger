@@ -54,6 +54,46 @@ class ChatService {
     return Message.fromJson(Map<String, dynamic>.from(response.data));
   }
 
+  /// Альбом: до пяти фотографий одним сообщением.
+  ///
+  /// [onProgress] получает отправленные и общие байты — по ним считается
+  /// общий прогресс альбома, а не отдельных фотографий.
+  static Future<Message> sendImages(
+    int chatId,
+    List<File> files,
+    Message tempMessage, {
+    required String caption,
+    required bool isEncrypted,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final multipartFiles = <MultipartFile>[];
+    for (var i = 0; i < files.length; i++) {
+      multipartFiles.add(
+        await MultipartFile.fromFile(
+          files[i].path,
+          filename: 'msg_${stamp}_$i.jpg',
+        ),
+      );
+    }
+
+    final formData = FormData.fromMap({
+      'chat_id': chatId,
+      'time_create': tempMessage.timeCreate.toString(),
+      'content': caption,
+      'is_encrypted': isEncrypted ? 'true' : 'false',
+      'images': multipartFiles,
+    });
+
+    final response = await HttpService.client.post(
+      '/chat/$chatId/images',
+      data: formData,
+      onSendProgress: onProgress,
+    );
+
+    return Message.fromJson(Map<String, dynamic>.from(response.data));
+  }
+
   static Future<Message> sendFile(
     int chatId,
     File file,

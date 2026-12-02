@@ -10,6 +10,7 @@ import '../../widgets/fade_slide.dart';
 import '../../widgets/voice_recording_overlay.dart';
 import '../../theme/app_theme.dart';
 
+import 'album_preview_screen.dart';
 import 'chat/chat_controller.dart';
 import 'chat/emoji_picker.dart';
 import 'chat/header_bar.dart';
@@ -237,6 +238,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _navigateSearch(int direction) =>
       setState(() => _search.navigate(direction));
 
+  /// Фото: мультивыбор в галерее → превью → отправка альбомами по пять.
+  Future<void> _pickAlbum() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final files = await _mediaHandler.pickImages();
+    if (files == null || files.isEmpty || !mounted) return;
+
+    final result = await Navigator.of(context).push<AlbumSendRequest>(
+      MaterialPageRoute(builder: (_) => AlbumPreviewScreen(files: files)),
+    );
+    if (result == null || result.files.isEmpty || !mounted) return;
+
+    await _controller.sendAlbum(result.files, result.caption);
+  }
+
   void _onMessageTap(Message msg, Rect? anchor) {
     if (msg.isSystem) return;
 
@@ -451,6 +466,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     onScrollToMessage: _revealMessage,
                     onSwipeReply: _startReply,
                     onReactionTap: _controller.toggleReaction,
+                    onAlbumTap: (urls, index) =>
+                        _mediaHandler.openAlbumViewer(context, urls, index),
                     onFileTap: _downloadAndOpenFile,
                     onImageTap: (imageUrl) {
                       _mediaHandler.openImageViewer(context, imageUrl);
@@ -468,7 +485,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             myName: _controller.currentUser?.name,
                             onCancelReply: _cancelReply,
                             onSendPressed: _sendMessage,
-                            onPickImagePressed: _controller.pickAndSendImage,
+                            onPickImagePressed: _pickAlbum,
                             onPickFilePressed: _controller.pickAndSendFile,
                             onPickRecordPressed: _startVoiceRecording,
                             onEmojiPressed: _toggleEmoji,
@@ -481,7 +498,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       forwardCount: forwardedCount,
                       onCancelForward: _cancelForwardedMessages,
                       onSendPressed: _sendMessage,
-                      onPickImagePressed: _controller.pickAndSendImage,
+                      onPickImagePressed: _pickAlbum,
                       onPickFilePressed: _controller.pickAndSendFile,
                     ),
                   // Системная полоса навигации: непрозрачная, в цвет шапки.

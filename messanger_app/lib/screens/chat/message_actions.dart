@@ -1,10 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lottie/lottie.dart';
 
 import '../../config/app_config.dart';
 import '../../models/message.dart';
 import '../../services/socket_service.dart';
 import '../../theme/app_theme.dart';
+
+/// Анимированные эмодзи из набора Noto Emoji (см. assets/emoji/README.md).
+const Map<String, String> _emojiAssets = {
+  '👍': 'assets/emoji/lottie/1f44d.json',
+  '❤️': 'assets/emoji/lottie/2764_fe0f.json',
+  '😂': 'assets/emoji/lottie/1f602.json',
+  '😮': 'assets/emoji/lottie/1f62e.json',
+  '😢': 'assets/emoji/lottie/1f622.json',
+  '🔥': 'assets/emoji/lottie/1f525.json',
+};
 
 class ChatMessageActions {
   const ChatMessageActions();
@@ -144,81 +155,16 @@ class ChatMessageActions {
           Positioned(
             left: left,
             top: top,
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                width: cardWidth,
-                height: height,
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: t.divider),
-                  boxShadow: [
-                    BoxShadow(
-                      color: t.shadow.withValues(alpha: 0.25),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: menuWidth,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            for (final item in items)
-                              InkWell(
-                                onTap: () {
-                                  close();
-                                  item.onTap();
-                                },
-                                child: SizedBox(
-                                  height: itemHeight,
-                                  child: Row(
-                                    children: [
-                                      const SizedBox(width: menuPadding),
-                                      Icon(
-                                        item.icon,
-                                        size: 18,
-                                        color: item.danger
-                                            ? t.error
-                                            : t.textSecondary,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Text(
-                                        item.label,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          color: item.danger
-                                              ? t.error
-                                              : t.textPrimary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Container(width: 1, color: t.divider),
-                      SizedBox(
-                        width: emojiWidth,
-                        child: _ScrollableEmojiColumn(
-                          onSelected: (emoji) {
-                            close();
-                            onReact(emoji);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            child: _MenuCard(
+              items: items,
+              width: cardWidth,
+              menuWidth: menuWidth,
+              emojiWidth: emojiWidth,
+              height: height,
+              itemHeight: itemHeight,
+              menuPadding: menuPadding,
+              onClose: close,
+              onReact: onReact,
             ),
           ),
         ],
@@ -373,6 +319,217 @@ class ChatMessageActions {
   }
 }
 
+/// Карточка меню с анимацией появления.
+///
+/// Пункты и колонка эмодзи проявляются каскадом, сама карточка — с лёгким
+/// масштабированием. При системном «уменьшении движения» анимация не играет.
+class _MenuCard extends StatefulWidget {
+  const _MenuCard({
+    required this.items,
+    required this.width,
+    required this.menuWidth,
+    required this.emojiWidth,
+    required this.height,
+    required this.itemHeight,
+    required this.menuPadding,
+    required this.onClose,
+    required this.onReact,
+  });
+
+  final List<_MenuEntry> items;
+  final double width;
+  final double menuWidth;
+  final double emojiWidth;
+  final double height;
+  final double itemHeight;
+  final double menuPadding;
+  final VoidCallback onClose;
+  final ValueChanged<String> onReact;
+
+  @override
+  State<_MenuCard> createState() => _MenuCardState();
+}
+
+class _MenuCardState extends State<_MenuCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+  late final Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    );
+
+    _scale = Tween(begin: 0.94, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+    _opacity = Tween(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
+      ),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      _controller.value = 1;
+    } else if (!_controller.isAnimating && _controller.value == 0) {
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// Выбор эмодзи: закрываем меню, ставим реакцию и запускаем анимацию
+  /// эмодзи в точке нажатия.
+  void _selectEmoji(String emoji, Offset? position) {
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final asset = _emojiAssets[emoji];
+
+    widget.onClose();
+    widget.onReact(emoji);
+
+    if (asset == null || position == null || reduceMotion) return;
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _EmojiBurst(
+        asset: asset,
+        center: position,
+        onDone: () {
+          if (entry.mounted) entry.remove();
+        },
+      ),
+    );
+    overlay.insert(entry);
+  }
+
+  Widget _staggered(int index, Widget child) {
+    final start = (index * 0.07).clamp(0.0, 0.6);
+    final animation = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(
+        start,
+        (start + 0.45).clamp(0.0, 1.0),
+        curve: Curves.easeOut,
+      ),
+    );
+    return FadeTransition(
+      opacity: animation,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 0.12),
+          end: Offset.zero,
+        ).animate(animation),
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.app;
+
+    return ScaleTransition(
+      scale: _scale,
+      child: FadeTransition(
+        opacity: _opacity,
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            width: widget.width,
+            height: widget.height,
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: t.divider),
+              boxShadow: [
+                BoxShadow(
+                  color: t.shadow.withValues(alpha: 0.25),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: widget.menuWidth,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (final (index, item) in widget.items.indexed)
+                          _staggered(
+                            index,
+                            InkWell(
+                              onTap: () {
+                                widget.onClose();
+                                item.onTap();
+                              },
+                              child: SizedBox(
+                                height: widget.itemHeight,
+                                child: Row(
+                                  children: [
+                                    SizedBox(width: widget.menuPadding),
+                                    Icon(
+                                      item.icon,
+                                      size: 18,
+                                      color: item.danger
+                                          ? t.error
+                                          : t.textSecondary,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      item.label,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: item.danger
+                                            ? t.error
+                                            : t.textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Container(width: 1, color: t.divider),
+                  SizedBox(
+                    width: widget.emojiWidth,
+                    child: _staggered(
+                      widget.items.length,
+                      _ScrollableEmojiColumn(
+                        onSelected: _selectEmoji,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Колонка эмодзи внутри карточки меню.
 ///
 /// Не влезает по высоте — прокручивается пальцем. Индикатор прокрутки не
@@ -381,7 +538,8 @@ class ChatMessageActions {
 class _ScrollableEmojiColumn extends StatefulWidget {
   const _ScrollableEmojiColumn({required this.onSelected});
 
-  final ValueChanged<String> onSelected;
+  /// Второй аргумент — глобальная точка нажатия: от неё стартует анимация.
+  final void Function(String emoji, Offset? position) onSelected;
 
   @override
   State<_ScrollableEmojiColumn> createState() => _ScrollableEmojiColumnState();
@@ -435,10 +593,18 @@ class _ScrollableEmojiColumnState extends State<_ScrollableEmojiColumn> {
       itemCount: _emojis.length,
       itemBuilder: (context, index) {
         final emoji = _emojis[index];
-        return InkWell(
-          onTap: () => widget.onSelected(emoji),
-          child: Center(
-            child: Text(emoji, style: const TextStyle(fontSize: 20)),
+        return Builder(
+          builder: (cellContext) => InkWell(
+            onTap: () {
+              final box = cellContext.findRenderObject() as RenderBox?;
+              final position = box != null && box.hasSize
+                  ? box.localToGlobal(box.size.center(Offset.zero))
+                  : null;
+              widget.onSelected(emoji, position);
+            },
+            child: Center(
+              child: Text(emoji, style: const TextStyle(fontSize: 20)),
+            ),
           ),
         );
       },
@@ -461,6 +627,107 @@ class _ScrollableEmojiColumnState extends State<_ScrollableEmojiColumn> {
         ).createShader(rect),
         blendMode: BlendMode.dstIn,
         child: list,
+      ),
+    );
+  }
+}
+
+/// Одноразовая анимированная эмодзи в точке нажатия.
+///
+/// Появляется поверх экрана, где только что закрылось меню: так выбор
+/// реакции читается как действие, а не как мгновенная подмена картинки.
+class _EmojiBurst extends StatefulWidget {
+  const _EmojiBurst({
+    required this.asset,
+    required this.center,
+    required this.onDone,
+  });
+
+  final String asset;
+  final Offset center;
+  final VoidCallback onDone;
+
+  @override
+  State<_EmojiBurst> createState() => _EmojiBurstState();
+}
+
+class _EmojiBurstState extends State<_EmojiBurst>
+    with SingleTickerProviderStateMixin {
+  static const double _size = 84;
+
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+  late final Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 680),
+    );
+
+    _scale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(
+          begin: 0.45,
+          end: 1.12,
+        ).chain(CurveTween(curve: Curves.easeOutBack)),
+        weight: 40,
+      ),
+      TweenSequenceItem(
+        tween: Tween(
+          begin: 1.12,
+          end: 1.0,
+        ).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 25,
+      ),
+      TweenSequenceItem(tween: ConstantTween(1.0), weight: 35),
+    ]).animate(_controller);
+
+    _opacity = TweenSequence<double>([
+      TweenSequenceItem(tween: ConstantTween(1.0), weight: 65),
+      TweenSequenceItem(
+        tween: Tween(
+          begin: 1.0,
+          end: 0.0,
+        ).chain(CurveTween(curve: Curves.easeIn)),
+        weight: 35,
+      ),
+    ]).animate(_controller);
+
+    _controller.forward().whenComplete(() {
+      if (mounted) widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: widget.center.dx - _size / 2,
+      top: widget.center.dy - _size / 2 - 8,
+      child: IgnorePointer(
+        child: ScaleTransition(
+          scale: _scale,
+          child: FadeTransition(
+            opacity: _opacity,
+            child: SizedBox(
+              width: _size,
+              height: _size,
+              child: Lottie.asset(
+                widget.asset,
+                fit: BoxFit.contain,
+                repeat: false,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

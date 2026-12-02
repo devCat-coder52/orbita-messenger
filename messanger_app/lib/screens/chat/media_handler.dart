@@ -44,6 +44,19 @@ class ChatMediaHandler {
     return (tempMessage: tempMessage, file: file);
   }
 
+  /// Мультивыбор из галереи для альбома. Больше [maxCount] не берём.
+  Future<List<File>?> pickImages({int maxCount = 20}) async {
+    final picker = ImagePicker();
+    final picked = await picker.pickMultiImage(
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 85,
+    );
+    if (picked.isEmpty) return null;
+
+    return picked.take(maxCount).map((file) => File(file.path)).toList();
+  }
+
   Future<PickedFileResult?> pickFile({
     required Member sender,
     int maxSize = 20 * 1024 * 1024,
@@ -137,11 +150,20 @@ class ChatMediaHandler {
   }
 
   void openImageViewer(BuildContext context, String imageUrl) {
+    openAlbumViewer(context, [imageUrl], 0);
+  }
+
+  /// Просмотр альбома: свайп листает снимки этого сообщения.
+  void openAlbumViewer(
+    BuildContext context,
+    List<String> imageUrls,
+    int initialIndex,
+  ) {
     Navigator.push(
       context,
       PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) =>
-            PhotoViewerScreen(imageUrl: imageUrl),
+            PhotoViewerScreen(images: imageUrls, initialIndex: initialIndex),
         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
             FadeTransition(opacity: animation, child: child),
       ),
