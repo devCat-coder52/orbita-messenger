@@ -446,8 +446,7 @@ async function handleSendMessage(socket, data, ack) {
             image_url,
             file_url,
             file_name,
-          }),
-          image_url || null
+          })
         ).catch((e) => logger.error('Push failed', { error: e, userId: p.user_id }))
       );
       await Promise.allSettled(pushes);

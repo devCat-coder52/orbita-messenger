@@ -509,6 +509,25 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
+  /// Время первого непрочитанного сообщения на момент открытия чата.
+  /// По нему лента рисует разделитель «Непрочитанные сообщения».
+  int? _unreadDividerAt;
+  int? get unreadDividerAt => _unreadDividerAt;
+
+  /// Считаем один раз за сессию: после markAsRead статусы станут «read»,
+  /// и повторный расчёт потерял бы границу.
+  void _computeUnreadDivider() {
+    if (_unreadDividerAt != null || _myId == null) return;
+
+    for (final message in _messages) {
+      if (message.sender.id == _myId) continue;
+      if (message.isSystem || message.isTemp) continue;
+      if (message.status == MessageStatus.read) continue;
+      _unreadDividerAt = message.timeCreate;
+      return;
+    }
+  }
+
   Future<void> _loadHistory() async {
     final id = _chatId;
     if (id != null) {
@@ -522,6 +541,7 @@ class ChatController extends ChangeNotifier {
             await _decryptMessages(cached);
             _replaceHistory(cached);
             _messageOffset = cached.length;
+            _computeUnreadDivider();
             _isLoadingHistory = false;
             _notify();
           },
@@ -530,6 +550,7 @@ class ChatController extends ChangeNotifier {
             await _decryptMessages(fresh);
             _replaceHistory(fresh);
             _hasMoreMessages = hasMore;
+            _computeUnreadDivider();
             _notify();
           },
         );
@@ -553,6 +574,7 @@ class ChatController extends ChangeNotifier {
         // Чат открыт — отмечаем прочитанным всегда, даже если история
         // пришла из кэша. Раньше при полностью закэшированном чате
         // markAsRead не вызывался вовсе, и в БД статус оставался sent.
+        _computeUnreadDivider();
         unawaited(
           SocketService.markAsRead(id)
               .then((result) {

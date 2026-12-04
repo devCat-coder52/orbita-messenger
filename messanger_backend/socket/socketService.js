@@ -1,36 +1,20 @@
 const pool = require('../db');
-const config = require('../config/env');
 const logger = require('../utils/logger');
 const { getMessaging } = require('firebase-admin/messaging');
 
 /**
- * Абсолютный URL для FCM: сервер хранит относительные пути вида
- * /uploads/messages/images/..., а push-сервис умеет загружать только полные.
- * Если PUBLIC_BASE_URL не задан, картинку в уведомление не добавляем.
- */
-function absoluteMediaUrl(relativeUrl) {
-  if (!relativeUrl) return null;
-  if (/^https?:\/\//i.test(relativeUrl)) return relativeUrl;
-  if (!config.publicBaseUrl) return null;
-  return `${config.publicBaseUrl}${relativeUrl.startsWith('/') ? '' : '/'}${relativeUrl}`;
-}
-
-/**
- * Отправка push-уведомления пользователю
+ * Отправка push-уведомления пользователю.
+ *
+ * Уведомление содержит только текст: картинки в пушах не показываем —
+ * они перекрывают текст и грузятся отдельным запросом.
+ *
  * @param {number} userId - ID пользователя
  * @param {number} chatId - ID чата
  * @param {string} senderName - Имя отправителя
- * @param {string} body - Текст сообщения
- * @param {string|null} imageUrl - URL изображения сообщения (опционально)
+ * @param {string} body - Короткая подпись: «Новое сообщение», «Изображение» и т.п.
  */
 
-async function sendPushNotification(
-  userId,
-  chatId,
-  senderName,
-  body,
-  imageUrl = null
-) {
+async function sendPushNotification(userId, chatId, senderName, body) {
   try {
     const userResult = await pool.query(
       'SELECT fcm_token FROM users WHERE id = $1',
@@ -43,17 +27,14 @@ async function sendPushNotification(
       return;
     }
 
-    const image = absoluteMediaUrl(imageUrl);
-
     const message = {
       notification: {
         title: senderName,
-        body: imageUrl ? 'Фотография' : body,
+        body,
       },
       data: {
         chat_id: String(chatId),
         sender_name: senderName,
-        image_url: image || '',
       },
       token: token,
       android: {
@@ -61,10 +42,6 @@ async function sendPushNotification(
         collapseKey: `chat_${chatId}`,
         notification: {
           tag: `chat_${chatId}`,
-          // Большая картинка — только содержимое сообщения. Аватар отправителя
-          // сюда не подставляем: в уведомлении он выглядел как вложение
-          // и перекрывал текст.
-          ...(image ? { image } : {}),
         },
       },
       apns: {
@@ -116,5 +93,4 @@ async function clearFcmToken(userId) {
 
 module.exports = {
   sendPushNotification,
-  absoluteMediaUrl,
 };

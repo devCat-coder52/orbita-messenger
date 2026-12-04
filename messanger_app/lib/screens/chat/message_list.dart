@@ -34,6 +34,8 @@ class ChatMessageListWidget extends StatefulWidget {
     required this.onSwipeReply,
     this.onReactionTap,
     this.onAlbumTap,
+    this.onDoubleTap,
+    this.unreadDividerTime,
   });
 
   final List<Message> messages;
@@ -57,6 +59,12 @@ class ChatMessageListWidget extends StatefulWidget {
 
   /// Тап по фотографии альбома.
   final void Function(List<String> urls, int index)? onAlbumTap;
+
+  /// Двойной тап по сообщению — быстрая реакция.
+  final void Function(Message msg)? onDoubleTap;
+
+  /// Время первого непрочитанного сообщения — перед ним рисуется разделитель.
+  final int? unreadDividerTime;
 
   @override
   State<ChatMessageListWidget> createState() => ChatMessageListState();
@@ -268,6 +276,9 @@ class ChatMessageListState extends State<ChatMessageListWidget> {
               onImageTap: widget.onImageTap,
               onFileTap: widget.onFileTap,
               onAlbumTap: widget.onAlbumTap,
+              onDoubleTap: widget.onDoubleTap == null
+                  ? null
+                  : () => widget.onDoubleTap!(msg),
               onReactionTap: widget.onReactionTap == null
                   ? null
                   : (emoji) => widget.onReactionTap!(msg, emoji),
@@ -299,15 +310,50 @@ class ChatMessageListState extends State<ChatMessageListWidget> {
             );
           }
 
-          final item = isNewDay && dateHeader != null
-              ? Column(children: [dateHeader, messageWidget])
-              : messageWidget;
+          final showUnreadDivider = widget.unreadDividerTime != null &&
+              msg.timeCreate == widget.unreadDividerTime;
+
+          final children = <Widget>[
+            if (showUnreadDivider) _buildUnreadDivider(context),
+            if (isNewDay && dateHeader != null) dateHeader,
+            messageWidget,
+          ];
+          final item = children.length == 1
+              ? children.first
+              : Column(children: children);
 
           return KeyedSubtree(
             key: msg.id != null ? _keyFor(msg.id!) : null,
             child: item,
           );
         },
+      ),
+    );
+  }
+
+  /// Граница непрочитанного: «Непрочитанные сообщения» перед первым из них.
+  Widget _buildUnreadDivider(BuildContext context) {
+    final t = context.app;
+    final line = t.accent.withValues(alpha: 0.45);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+      child: Row(
+        children: [
+          Expanded(child: Divider(color: line, thickness: 1, height: 1)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              'Непрочитанные сообщения',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: t.accent,
+              ),
+            ),
+          ),
+          Expanded(child: Divider(color: line, thickness: 1, height: 1)),
+        ],
       ),
     );
   }

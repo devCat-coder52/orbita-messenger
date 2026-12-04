@@ -26,6 +26,10 @@ class ChatMessageBubbleWidget extends StatelessWidget {
   final bool isHighlighted;
   final void Function(Rect? anchor)? onTap;
   final VoidCallback? onLongPress;
+
+  /// Двойной тап — быстрая реакция ❤️.
+  final VoidCallback? onDoubleTap;
+
   final VoidCallback? onDeleteTemp;
   final void Function(Message replyTo)? onQuoteTap;
   final void Function(String imageUrl)? onImageTap;
@@ -48,6 +52,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
     this.isHighlighted = false,
     this.onTap,
     this.onLongPress,
+    this.onDoubleTap,
     this.onDeleteTemp,
     this.onQuoteTap,
     this.onImageTap,
@@ -758,6 +763,7 @@ class ChatMessageBubbleWidget extends StatelessWidget {
                   onTap!(rect);
                 },
           onLongPress: onLongPress,
+          onDoubleTap: onDoubleTap,
           excludeFromSemantics: true,
           child: Container(
             constraints: BoxConstraints(

@@ -83,8 +83,7 @@ async function deliverMessage({
         participant.user_id,
         room,
         message.sender?.name || notification.senderName || 'Orbita',
-        notification.body,
-        notification.imageUrl ?? null
+        notification.body
       ).catch((error) =>
         logger.error('Push failed', { error: error.message, userId: participant.user_id })
       )
@@ -114,7 +113,7 @@ exports.sendImage = asyncHandler(async (req, res) => {
     senderId,
     timeCreate: req.body.time_create,
     fields: { image_url: imageUrl },
-    notification: { senderName: 'Инкогнито', body: '[Фотография]', imageUrl },
+    notification: { senderName: 'Инкогнито', body: 'Изображение' },
   });
 
   res.status(201).json(message);
@@ -158,11 +157,7 @@ exports.sendImages = asyncHandler(async (req, res) => {
     attachments,
     notification: {
       senderName: 'Инкогнито',
-      body:
-        attachments.length > 1
-          ? `[Фото] ${attachments.length}`
-          : '[Фотография]',
-      imageUrl: attachments[0].url,
+      body: attachments.length > 1 ? 'Изображения' : 'Изображение',
     },
   });
 
@@ -181,7 +176,7 @@ exports.sendFile = asyncHandler(async (req, res) => {
     senderId,
     timeCreate: req.body.time_create,
     fields: { file_url: fileUrl, file_name: fileName, file_size: req.file.size },
-    notification: { senderName: 'Инкогнито', body: `[Файл] ${fileName}` },
+    notification: { senderName: 'Инкогнито', body: 'Файл' },
   });
 
   res.status(201).json(message);
@@ -199,7 +194,7 @@ exports.sendVoice = asyncHandler(async (req, res) => {
     senderId,
     timeCreate: req.body.time_create,
     fields: { voice_url: voiceUrl, voice_duration: duration },
-    notification: { senderName: 'Инкогнито', body: '[Голосовое сообщение]' },
+    notification: { senderName: 'Инкогнито', body: 'Голосовое сообщение' },
   });
 
   res.status(201).json(message);

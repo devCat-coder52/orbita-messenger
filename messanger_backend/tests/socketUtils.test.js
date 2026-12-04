@@ -82,9 +82,9 @@ test('текст push для вложений без подписи', () => {
   assert.equal(buildPushBody({ text: 'привет' }), 'привет');
   assert.equal(buildPushBody({ text: '   ' }), '');
   assert.equal(buildPushBody({ voice_url: '/v.m4a' }), 'Голосовое сообщение');
-  assert.equal(buildPushBody({ image_url: '/i.jpg' }), 'Фотография');
+  assert.equal(buildPushBody({ image_url: '/i.jpg' }), 'Изображение');
   assert.equal(buildPushBody({ file_url: '/f.pdf' }), 'Файл');
-  assert.equal(buildPushBody({ file_url: '/f.pdf', file_name: 'a.pdf' }), 'Файл: a.pdf');
+  assert.equal(buildPushBody({ file_url: '/f.pdf', file_name: 'a.pdf' }), 'Файл');
   assert.equal(buildPushBody({}), '');
 });
 
@@ -95,7 +95,7 @@ test('шифротекст не попадает в push', () => {
   );
   assert.equal(
     buildPushBody({ text: 'V2.abcdef', is_encrypted: true, image_url: '/i.jpg' }),
-    'Фотография'
+    'Изображение'
   );
   assert.equal(buildPushBody({ text: 'V2.abcdef' }), 'V2.abcdef');
 });

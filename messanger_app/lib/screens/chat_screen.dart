@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/message.dart';
 import '../../models/chat.dart';
 import '../../utils/logger.dart';
+import '../../services/draft_service.dart';
 import '../../services/socket_service.dart';
 import '../../widgets/error_dialog.dart';
 import '../../widgets/fade_slide.dart';
@@ -11,6 +14,7 @@ import '../../widgets/voice_recording_overlay.dart';
 import '../../theme/app_theme.dart';
 
 import 'album_preview_screen.dart';
+import 'chat_gallery_screen.dart';
 import 'chat/chat_controller.dart';
 import 'chat/emoji_picker.dart';
 import 'chat/header_bar.dart';
@@ -62,6 +66,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final GlobalKey<ChatMessageListState> _messageListKey = GlobalKey();
   bool _emojiVisible = false;
 
+  /// Черновик сохраняем с задержкой, чтобы не писать в хранилище на каждый символ.
+  Timer? _draftTimer;
+  bool _draftRestored = false;
+
   static const _messageActions = ChatMessageActions();
   static const _mediaHandler = ChatMediaHandler();
 
@@ -78,7 +86,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       forwardMessages: widget.forwardMessages,
       onError: _showError,
       onScrollToBottom: _scrollToBottom,
-      onInputCleared: _textController.clear,
+      onInputCleared: _clearInput,
     );
 
     _search = ChatSearchController(
@@ -89,12 +97,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
     _scrollController.addListener(_onScroll);
     _textController.addListener(_onTextTyping);
-    _controller.initialize().then((_) => _revealInitialMessage());
+    _controller.initialize().then((_) {
+      _revealInitialMessage();
+      _restoreDraft();
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _flushDraft();
     _textController.removeListener(_onTextTyping);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -226,6 +238,54 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _onTextTyping() {
     _controller.scheduleTypingStatus(_textController.text.isNotEmpty);
+    _scheduleDraftSave();
+  }
+
+  /// Отправка ушла — черновик больше не нужен.
+  void _clearInput() {
+    _textController.clear();
+    final peerId = widget.userId;
+    if (peerId == null) return;
+    _draftTimer?.cancel();
+    DraftService.clear(peerId);
+  }
+
+  void _scheduleDraftSave() {
+    final peerId = widget.userId;
+    if (peerId == null) return;
+
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 500), _flushDraft);
+  }
+
+  /// Сохраняет текущий текст как черновик. Правку сообщения черновиком
+  /// не считаем — иначе текст редактирования «утекал» бы в поле ввода.
+  void _flushDraft() {
+    final peerId = widget.userId;
+    if (peerId == null || _controller.editingMessageId != null) return;
+
+    final text = _textController.text;
+    if (text.trim().isEmpty) {
+      DraftService.clear(peerId);
+    } else {
+      DraftService.save(peerId, text);
+    }
+  }
+
+  Future<void> _restoreDraft() async {
+    final peerId = widget.userId;
+    if (peerId == null || _draftRestored) return;
+
+    final draft = await DraftService.load(peerId);
+    if (!mounted || draft == null) return;
+    // Пользователь мог начать печатать раньше, чем черновик загрузился.
+    if (_textController.text.isNotEmpty) return;
+
+    _textController.value = TextEditingValue(
+      text: draft,
+      selection: TextSelection.collapsed(offset: draft.length),
+    );
+    _draftRestored = true;
   }
 
   void _sendMessage() => _controller.sendMessage(_textController.text);
@@ -237,6 +297,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _navigateSearch(int direction) =>
       setState(() => _search.navigate(direction));
+
+  /// Двойной тап по сообщению — быстрая реакция ❤️.
+  /// Повторный двойной тап по тому же сообщению снимает её.
+  void _quickReaction(Message msg) {
+    if (msg.id == null || msg.isSystem || msg.isForwarding) return;
+    _controller.toggleReaction(msg, '❤️');
+  }
 
   /// Фото: мультивыбор в галерее → превью → отправка альбомами по пять.
   Future<void> _pickAlbum() async {
@@ -252,6 +319,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     await _controller.sendAlbum(result.files, result.caption);
   }
 
+  /// Пересылка одного сообщения: копия встаёт в ленту как «пересылаемое»,
+  /// а дальше открывается список чатов — туда его и отправят.
+  Future<void> _forwardMessage(Message msg) async {
+    final sender = _controller.currentUser;
+    if (sender == null || msg.isForwarding) return;
+
+    final copies = _messageActions.buildForwardCopies(
+      selectedMessages: [msg],
+      sender: sender,
+    );
+    if (copies.isEmpty) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => HomeScreen(forwardMessages: copies),
+      ),
+    );
+  }
+
   void _onMessageTap(Message msg, Rect? anchor) {
     if (msg.isSystem) return;
 
@@ -264,6 +351,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       anchor: anchor,
       onReply: () => _startReply(msg),
       onEdit: () => _changeEditing(msg),
+      onForward: () => _forwardMessage(msg),
       onDelete: _showDeleteConfirmation,
       onToggleSelection: () => _controller.toggleSelection(msg),
       onReact: (emoji) => _controller.toggleReaction(msg, emoji),
@@ -398,6 +486,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ),
       items: [
         const PopupMenuItem(
+          value: 'gallery',
+          child: Row(
+            children: [
+              Icon(Icons.photo_library_outlined, size: 20),
+              SizedBox(width: 10),
+              Text('Медиа и файлы'),
+            ],
+          ),
+        ),
+        const PopupMenuItem(
           value: 'search',
           child: Row(
             children: [
@@ -411,7 +509,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ],
     ).then((value) {
       if (value == 'search') _toggleSearch();
+      if (value == 'gallery') _openGallery();
     });
+  }
+
+  void _openGallery() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatGalleryScreen(
+          messages: List<Message>.of(_controller.messages),
+        ),
+      ),
+    );
   }
 
   @override
@@ -468,6 +578,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     onReactionTap: _controller.toggleReaction,
                     onAlbumTap: (urls, index) =>
                         _mediaHandler.openAlbumViewer(context, urls, index),
+                    onDoubleTap: _quickReaction,
+                    unreadDividerTime: _controller.unreadDividerAt,
                     onFileTap: _downloadAndOpenFile,
                     onImageTap: (imageUrl) {
                       _mediaHandler.openImageViewer(context, imageUrl);

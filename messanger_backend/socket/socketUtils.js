@@ -69,7 +69,7 @@ function isAllowedAttachmentUrl(field, url) {
 
 /**
  * Текст push, если у сообщения нет подписи: «Голосовое сообщение»,
- * «Фотография», «Файл: имя». Иначе push для вложения приходил без текста.
+ * «Изображение», «Файл: имя». Иначе push для вложения приходил без текста.
  */
 function buildPushBody({
   text,
@@ -83,8 +83,8 @@ function buildPushBody({
   // Шифротекст в уведомление не попадает: сервер не может его прочитать.
   if (trimmed && !is_encrypted) return trimmed;
   if (voice_url) return 'Голосовое сообщение';
-  if (image_url) return 'Фотография';
-  if (file_url) return file_name ? `Файл: ${file_name}` : 'Файл';
+  if (image_url) return 'Изображение';
+  if (file_url) return 'Файл';
   return is_encrypted ? 'Новое сообщение' : '';
 }
 

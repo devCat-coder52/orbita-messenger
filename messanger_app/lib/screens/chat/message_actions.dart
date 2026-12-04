@@ -29,6 +29,7 @@ class ChatMessageActions {
     required Rect? anchor,
     required VoidCallback onReply,
     required VoidCallback onEdit,
+    required VoidCallback onForward,
     required ValueChanged<Message> onDelete,
     required VoidCallback onToggleSelection,
     required void Function(String emoji) onReact,
@@ -51,6 +52,7 @@ class ChatMessageActions {
       anchor: anchor,
       onReply: onReply,
       onEdit: onEdit,
+      onForward: onForward,
       onDelete: onDelete,
       onReact: onReact,
     );
@@ -65,6 +67,7 @@ class ChatMessageActions {
     required Rect? anchor,
     required VoidCallback onReply,
     required VoidCallback onEdit,
+    required VoidCallback onForward,
     required ValueChanged<Message> onDelete,
     required void Function(String emoji) onReact,
   }) {
@@ -97,6 +100,11 @@ class ChatMessageActions {
         _MenuEntry(Icons.copy, 'Копировать', () {
           Clipboard.setData(ClipboardData(text: copyPayload));
         }),
+      // Альбом переслать пока нельзя: пересылка идёт через сокет и умеет
+      // только одиночное вложение. Для альбома пункт не показываем,
+      // иначе потерялись бы все фото, кроме первого.
+      if (!message.hasAlbum)
+        _MenuEntry(Icons.forward, 'Переслать', onForward),
       if (canEdit)
         _MenuEntry(
           isEditingThis ? Icons.close : Icons.edit,
